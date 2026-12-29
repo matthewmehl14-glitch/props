@@ -28,7 +28,8 @@ jobs:
       - run: python flow.py
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-      - uses: actions/cache/save@v4
+      - if: always() && hashFiles('state/state.json') != ''
+        uses: actions/cache/save@v4
         with:
           path: state
           key: flow-state-${{ github.run_id }}-${{ github.run_attempt }}
