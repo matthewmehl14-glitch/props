@@ -11,7 +11,21 @@
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;color:var(--text);font:500 16px/1.4 Saira,system-ui,sans-serif;font-variant-numeric:tabular-nums;
 background:radial-gradient(900px 500px at 10% -5%,#1b4468 0,transparent 70%),radial-gradient(700px 500px at 100% 25%,#143a4a 0,transparent 70%),var(--bg);background-attachment:fixed}
-main{max-width:900px;margin:auto;padding:24px 16px 56px}
+main{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:24px;align-items:start;max-width:2200px;margin:auto;padding:24px 24px 56px}
+#board{container-type:inline-size}
+#list{display:grid;gap:22px 16px;align-items:start}
+@container (min-width:1080px){#list{grid-template-columns:repeat(2,minmax(0,1fr))}.empty{grid-column:1/-1}}
+#feed{position:sticky;top:24px;height:calc(100vh - 48px);display:flex;flex-direction:column;background:#111b2acc;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+#feed header{display:block;padding:14px 16px 12px;border-bottom:1px solid var(--line)}
+#feed h2{margin:0;font-size:1.15rem;font-weight:800;line-height:1.2}
+#trades{overflow-y:auto;flex:1;overscroll-behavior:contain;scrollbar-color:#3b4d66 transparent}
+.tr{padding:11px 16px;border-bottom:1px solid var(--line)}.tr.new{animation:rowin 6s ease-out}
+.tr .l{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.tr time{font-weight:700;color:#a9dcff}.tr .amt{font-weight:800;font-size:1.1rem}
+.tr b{font-weight:700;overflow-wrap:anywhere}.tr .pick{font-weight:700}.pick.over{color:#7feaf0}.pick.under{color:var(--u2)}
+.tr .none{color:var(--dim)}
+@keyframes rowin{0%{background:#1d5560}}
+@media(max-width:1000px){main{grid-template-columns:minmax(0,1fr);padding:24px 16px 56px}#feed{position:static;order:-1;height:auto;max-height:300px}}
 header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
 h1{margin:0;font-size:1.9rem;font-weight:800;line-height:1.1;text-transform:uppercase;color:#5cc4f5;background:linear-gradient(90deg,#4b9bff,#4fe0e8);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
 #status{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:.9rem;color:var(--dim)}
@@ -27,7 +41,7 @@ select.kind{font-weight:700;border-color:#3fb6c9;background-color:#10333f}
 select.on{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
 select:focus-visible,input:focus-visible{outline:2px solid var(--o2);outline-offset:2px}
 #q{flex:1 1 170px;min-width:0}
-.card{position:relative;background:linear-gradient(180deg,#19253799,#111a28cc),var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 16px 14px;margin-bottom:22px}
+.card{position:relative;background:linear-gradient(180deg,#19253799,#111a28cc),var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 16px 14px;}
 .card.over{border-color:#3fb6c9;box-shadow:0 0 20px #4fe0e82e}.card.under{border-color:#c4702f;box-shadow:0 0 20px #ff9a3d2e}
 .card.fresh{animation:flash 2.5s ease-out}
 .badge{position:absolute;top:-13px;left:50%;transform:translateX(-50%);white-space:nowrap;max-width:88%;overflow:hidden;text-overflow:ellipsis;padding:2px 13px;border-radius:99px;font-size:.8rem;font-weight:700;border:1px solid;background:#14202f}
@@ -56,6 +70,7 @@ select:focus-visible,input:focus-visible{outline:2px solid var(--o2);outline-off
 .av{width:46px;height:46px;font-size:1rem}.price{font-size:.92rem;padding:4px 8px}.top{gap:10px}.mv{font-size:.8rem}.team{max-width:110px;font-size:.92rem}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><main>
+<section id="board">
 <header><div><h1>Prop Money Flow</h1><div id="status" role="status"><span id="live" class="live old">Loading</span><span id="meta"></span></div></div><div id="count" hidden></div></header>
 <div id="warn"></div>
 <div class="filters">
@@ -68,6 +83,8 @@ select:focus-visible,input:focus-visible{outline:2px solid var(--o2);outline-off
 <input id="q" type="search" placeholder="Search" aria-label="Search player or team">
 </div><div id="list"></div>
 <p class="dim">Dollars are what takers risked before game start. 🔥 Hot means 75% or more on one side, a price that moved 2¢ or more that way, and at least <span id="min"></span> bet. The main line is the one priced closest to 50¢ on each exchange. A taker can be a hedger or market maker, so treat this as a signal to check, not a bet.</p>
+</section>
+<aside id="feed" aria-label="Big trades exchanges agree with"><header><h2>🐋 Big trades, exchanges agree</h2><div class="dim">Main lines, newest first. Props $250+, game lines $5,000+.</div></header><div id="trades"></div></aside>
 </main><script>
 const POLL=60000,FRESH_MIN=45;            // check for new data every minute; "Live" means under 45 minutes old
 const $=id=>document.getElementById(id),IDS=['kind','league','ex','stat','show','q','lines'];
@@ -119,6 +136,26 @@ function draw(force){
  $('count').hidden=false;$('count').textContent=`${rows.length} ${rows.length===open.length?'':`of ${open.length} `}active ${K==='game'?'line':'prop'}${open.length===1?'':'s'}`;
  $('list').innerHTML=rows.slice(0,150).map(card).join('')||`<div class="empty">${open.length?'Nothing matches these filters.':'No games in the window yet. They show up here as start time gets closer.'}</div>`}
 
+let known=null,feedKey='';
+function feed(){
+ if(!D)return;
+ const items=[];
+ for(const r of D.rows){
+  if(r.match!=='agree'||r.main===false||(r.start&&r.start*1000<Date.now()))continue;
+  const side=r.over>=r.under?'over':'under';           // the side the exchanges agree on
+  for(const b of r.big)if(b.side===side)items.push({r,b,k:r.id+b.ts+b.side+b.dollars})}
+ items.sort((x,y)=>y.b.ts-x.b.ts);
+ const top=items.slice(0,100),today=new Date().toDateString(),key=today+top.map(x=>x.k).join();
+ if(key===feedKey)return;feedKey=key;
+ $('trades').innerHTML=top.map(({r,b,k})=>{
+  const game=kindOf(r)==='game',old=new Date(b.ts*1000).toDateString()!==today,name=esc(sideName(r,b.side));
+  const pick=game?(r.stat==='Total'?`${name} ${r.line}`:r.stat==='Moneyline'?`${name} moneyline`:name):`${name} ${r.line} ${esc(r.stat)}`;
+  return `<div class="tr ${known&&!known.has(k)?'new':''}"><div class="l"><time>${when(b.ts,old?{weekday:'short',...clock}:clock)}</time><span class="amt">${usd(b.dollars)}</span></div>
+  <div><b>${esc(r.player)}</b></div><div class="l"><span class="pick ${b.side}">${pick}</span><span>${cents(b.price)} (${am(b.price)})</span></div>
+  <div class="dim">${LNAME[r.league].slice(3)} · ${r.exchange}${r.start?` · starts ${when(r.start,clock)}`:''}</div></div>`}).join('')
+  ||'<div class="tr none">No big trades yet where the exchanges agree on a main line. They\'ll show up here as they come in.</div>';
+ known=new Set([...(known||[]),...items.map(x=>x.k)])}
+
 function status(){
  if(!D){$('live').textContent=failed?'Offline':'Loading';$('meta').textContent=failed?'No data yet. Trying again every minute.':'';return}
  const m=Math.max(0,Math.floor((Date.now()/1000-D.updated)/60)),ago=m<1?'just now':m<60?`${m} min ago`:`${Math.floor(m/60)} hr ${m%60} min ago`;
@@ -137,12 +174,12 @@ async function load(){
   if(!D||d.updated>D.updated){
    const first=!D,next={};fresh=new Set();
    for(const x of d.rows){next[x.id]=x.over+x.under;if(!first&&next[x.id]!==totals[x.id])fresh.add(x.id)}
-   totals=next;D=d;$('warn').textContent=d.errors.join('. ');stats();draw(true);fresh.clear()}
+   totals=next;D=d;$('warn').textContent=d.errors.join('. ');stats();draw(true);feed();fresh.clear()}
  }catch(e){failed=true}
  busy=false;status()}
 
 for(const id of IDS)$(id).addEventListener('input',()=>{if(id==='kind'){leagues($('league').value);$('stat').value='';if(D)stats()}draw(true);
  try{localStorage.setItem('propflow',JSON.stringify(Object.fromEntries(IDS.map(i=>[i,$(i).value]))))}catch(e){}});
-load();setInterval(load,POLL);setInterval(()=>{status();draw()},15000);
+load();setInterval(load,POLL);setInterval(()=>{status();draw();feed()},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
 </script></body></html>
