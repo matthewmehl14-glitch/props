@@ -564,6 +564,7 @@ def add_orders(total, orders, limit):
         over_price = round(price if o["side"] == "over" else 1 - price, 4)
         total[o["side"]] = round(total[o["side"]] + o["cost"], 2)
         total["orders"] += 1
+        total[o["side"] + "_n"] += 1
         if total["first"] is None:
             total["first"] = over_price
         total["last"], total["last_ts"] = over_price, int(o["ts"])
@@ -661,7 +662,10 @@ def build_rows(markets, state, basis, errors, deadline):
     old, cache = state.get("cache", {}), {}
     active = [m for m in active if worth_loading(m, old)]
     # Most new trading first, so the time limit only ever delays the quiet markets.
-    active.sort(key=lambda m: -(m["volume"] - (old.get(m["id"]) or {}).get("volume", 0)))
+    def unread(m):
+        hit = old.get(m["id"])
+        return m["volume"] - (hit["volume"] if hit and "over_n" in hit.get("sum", {}) else 0)
+    active.sort(key=unread, reverse=True)
 
     def work(m):
         """Only trades since the last run are read. Everything earlier is already in the totals."""
@@ -669,10 +673,12 @@ def build_rows(markets, state, basis, errors, deadline):
         hit = old.get(m["id"])
         if hit and hit.get("key") != key:
             hit = None
-        if hit and hit["volume"] == m["volume"] and hit["through"] >= hit["seen"]:
+        if hit and "over_n" in hit["sum"] and hit["volume"] == m["volume"] and hit["through"] >= hit["seen"]:
             return m, hit                        # nothing traded since last run
         if time.time() > deadline:
             return m, hit                        # out of time: keep the last totals for now
+        if hit and "over_n" not in hit["sum"]:   # saved before bets were counted by side: re-read it
+            hit = None
         since = hit["through"] if hit else 0
         through = int(time.time()) - 5           # leave a moment for trades to reach the feed
         try:
@@ -681,9 +687,9 @@ def build_rows(markets, state, basis, errors, deadline):
                       novig_orders(m, basis, since))
         except Exception as e:
             print(f"  ! trades failed for {m['id']}: {e}")
-            return m, hit
+            return m, old.get(m["id"]) if (old.get(m["id"]) or {}).get("key") == key else None
         total = dict(hit["sum"], big=list(hit["sum"]["big"])) if hit else \
-            {"over": 0, "under": 0, "orders": 0, "first": None, "last": None, "last_ts": 0, "big": []}
+            {"over": 0, "under": 0, "over_n": 0, "under_n": 0, "orders": 0, "first": None, "last": None, "last_ts": 0, "big": []}
         add_orders(total, [o for o in orders if o["qty"] > 0 and since <= o["ts"] < min(through, m["start"])],
                    LIMITS[m["kind"]]["big"])
         return m, {"key": key, "volume": m["volume"], "seen": now, "through": through, "sum": total}
