@@ -23,13 +23,14 @@ h1{margin:0;font-size:1.9rem;font-weight:800;line-height:1.1;text-transform:uppe
 .filters{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 26px}
 select,input{font:inherit;color:var(--text);background:#162133;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 14px}
 select{appearance:none;-webkit-appearance:none;padding-right:34px;cursor:pointer;background-image:linear-gradient(45deg,transparent 50%,var(--dim) 50%),linear-gradient(-45deg,transparent 50%,var(--dim) 50%);background-size:6px 6px;background-position:right 19px center,right 13px center;background-repeat:no-repeat}
+select.kind{font-weight:700;border-color:#3fb6c9;background-color:#10333f}
 select.on{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
 select:focus-visible,input:focus-visible{outline:2px solid var(--o2);outline-offset:2px}
 #q{flex:1 1 170px;min-width:0}
 .card{position:relative;background:linear-gradient(180deg,#19253799,#111a28cc),var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 16px 14px;margin-bottom:22px}
 .card.over{border-color:#3fb6c9;box-shadow:0 0 20px #4fe0e82e}.card.under{border-color:#c4702f;box-shadow:0 0 20px #ff9a3d2e}
 .card.fresh{animation:flash 2.5s ease-out}
-.badge{position:absolute;top:-13px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 13px;border-radius:99px;font-size:.8rem;font-weight:700;border:1px solid;background:#14202f}
+.badge{position:absolute;top:-13px;left:50%;transform:translateX(-50%);white-space:nowrap;max-width:88%;overflow:hidden;text-overflow:ellipsis;padding:2px 13px;border-radius:99px;font-size:.8rem;font-weight:700;border:1px solid;background:#14202f}
 .badge.hot{color:#ffd0a0;border-color:var(--hot);background:#4a2810;box-shadow:0 0 16px #ff9a3d66}
 .badge.over{color:#a5f0f4;border-color:#3fb6c9;background:#10333f}.badge.under{color:#ffc894;border-color:#c4702f;background:#3b2314}
 .badge.mute{color:var(--dim);border-color:var(--line)}
@@ -40,74 +41,82 @@ select:focus-visible,input:focus-visible{outline:2px solid var(--o2);outline-off
 .stat{display:inline-block;margin:4px 0;padding:0 9px;border-radius:6px;background:#17344d;color:#a9dcff;font-size:.93rem;font-weight:600}
 .dim{color:var(--dim);font-size:.88rem}
 .right{text-align:right;flex:none}
+.team{font-weight:700;margin-bottom:4px;max-width:200px;margin-left:auto;overflow-wrap:anywhere;white-space:normal}
 .price{display:inline-block;padding:5px 11px;border-radius:8px;border:1px solid #3b4d66;background:#223046;font-weight:700}
 .mv{margin-top:5px;font-size:.88rem;color:var(--dim)}.mv.up{color:var(--up)}.mv.down{color:var(--down)}
 .flow{position:relative;margin:18px 0 10px}
 .bar{display:flex;gap:4px;height:10px}.bar i{border-radius:5px;transition:width .8s}
 .o{background:linear-gradient(90deg,var(--o1),var(--o2));box-shadow:0 0 12px #4fc3f766}.u{background:linear-gradient(90deg,var(--u1),var(--u2));box-shadow:0 0 12px #ff9a3d59}
 .orders{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:1px 12px;border-radius:99px;background:#13202f;border:1px solid #58708c;font-size:.82rem;font-weight:700;white-space:nowrap}
-.split{display:flex;justify-content:space-between;font-weight:600}
+.split{display:flex;gap:14px;justify-content:space-between;font-weight:600}.split span:last-child{text-align:right}
 .note{margin:12px -16px -14px;padding:8px 16px;border-top:1px solid var(--line);background:#0e1826b3;border-radius:0 0 13px 13px;font-size:.92rem}
 .empty{text-align:center;padding:48px 16px;border:1px dashed var(--line);border-radius:14px}
 @keyframes pulse{50%{opacity:.3}}@keyframes flash{0%{box-shadow:0 0 0 2px var(--o2),0 0 40px #4fe0e8aa}}
 @media(max-width:520px){h1{font-size:1.6rem}.filters select{flex:1 1 calc(50% - 5px);min-width:0}.filters input{flex-basis:100%}
-.av{width:46px;height:46px;font-size:1rem}.price{font-size:.92rem;padding:4px 8px}.top{gap:10px}.mv{font-size:.8rem}}
+.av{width:46px;height:46px;font-size:1rem}.price{font-size:.92rem;padding:4px 8px}.top{gap:10px}.mv{font-size:.8rem}.team{max-width:110px;font-size:.92rem}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><main>
 <header><div><h1>Prop Money Flow</h1><div id="status" role="status"><span id="live" class="live old">Loading</span><span id="meta"></span></div></div><div id="count" hidden></div></header>
 <div id="warn"></div>
 <div class="filters">
-<select id="league" aria-label="League"><option value="">NBA + NHL</option><option value="NBA">🏀 NBA</option><option value="NHL">🏒 NHL</option></select>
+<select id="kind" class="kind" aria-label="Market type"><option value="prop">Player Props</option><option value="game">Game Lines</option></select>
+<select id="league" aria-label="League"><option value="">All leagues</option></select>
 <select id="ex" aria-label="Exchange"><option value="">All exchanges</option><option>Kalshi</option><option>Novig</option><option>Polymarket</option></select>
 <select id="stat" aria-label="Stat"><option value="">All stats</option></select>
-<select id="show" aria-label="Show"><option value="">All props</option><option value="lean">🔥 Hot props</option><option value="big">🐋 Big bets</option><option value="agree">🤝 Exchanges agree</option></select>
-<input id="q" type="search" placeholder="Search player" aria-label="Search player">
+<select id="show" aria-label="Show"><option value="">All activity</option><option value="lean">🔥 Hot</option><option value="big">🐋 Big bets</option><option value="agree">🤝 Exchanges agree</option></select>
+<input id="q" type="search" placeholder="Search" aria-label="Search player or team">
 </div><div id="list"></div>
-<p class="dim">Dollars are what takers risked before game start. 🔥 Hot props have at least $500, 75% or more on one side, and a price that moved 2¢ or more that way. A taker can be a hedger or market maker, so treat this as a signal to check, not a bet.</p>
+<p class="dim">Dollars are what takers risked before game start. 🔥 Hot means 75% or more on one side, a price that moved 2¢ or more that way, and at least <span id="min"></span> bet. A taker can be a hedger or market maker, so treat this as a signal to check, not a bet.</p>
 </main><script>
 const POLL=60000,FRESH_MIN=45;            // check for new data every minute; "Live" means under 45 minutes old
-const $=id=>document.getElementById(id),IDS=['league','ex','stat','show','q'];
+const $=id=>document.getElementById(id),IDS=['kind','league','ex','stat','show','q'];
+const LEAGUES={prop:['NBA','NHL'],game:['NBA','NHL','NCAAM','NCAAW']},LNAME={NBA:'🏀 NBA',NHL:'🏒 NHL',NCAAM:"🏀 NCAA Men's",NCAAW:"🏀 NCAA Women's"};
+const kindOf=r=>r.kind||'prop',sideName=(r,s)=>r.kind==='game'?r.sides[s==='over'?0:1]:cap(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const usd=n=>'$'+Math.round(n).toLocaleString('en-US'),cents=p=>Math.round(p*100)+'¢',cap=s=>s[0].toUpperCase()+s.slice(1);
 const am=p=>p<=0||p>=1?'':p>=.5?'-'+Math.round(100*p/(1-p)):'+'+Math.round(100*(1-p)/p);
 const when=(t,o)=>new Date(t*1000).toLocaleString('en-US',o),clock={hour:'numeric',minute:'2-digit'};
 let D=null,totals={},fresh=new Set(),shown='',failed=false,busy=false,saved={};
 try{saved=JSON.parse(localStorage.getItem('propflow')||'{}')}catch(e){}
-for(const id of IDS)if(saved[id]&&id!=='stat')$(id).value=saved[id];
+if(saved.kind)$('kind').value=saved.kind;
+function leagues(want){const el=$('league');el.length=1;for(const l of LEAGUES[$('kind').value])el.add(new Option(LNAME[l],l));
+ el.value=LEAGUES[$('kind').value].includes(want)?want:'';$('min').textContent=$('kind').value==='game'?'$10,000':'$500'}
+leagues(saved.league);
+for(const id of ['ex','show','q'])if(saved[id])$(id).value=saved[id];
 
 function badge(r,t,side){
  const pct=Math.round(100*r[side]/t),price=side==='over'?r.now:1-r.now;
- if(r.lean)return['hot',`🔥 HOT PROP · ${pct}% ${side.toUpperCase()}`];
+ if(r.lean)return['hot',`🔥 HOT · ${pct}% ${esc(sideName(r,side)).toUpperCase()}`];
  if(r.match==='agree')return[side,'🤝 EXCHANGES AGREE'];
  if(r.big.length)return[r.big[r.big.length-1].side,'🐋 BIG BET'];
  if(pct>=75&&price>=.8)return['mute','HEAVY FAVORITE'];
- if(pct>=75&&r.orders>=3)return[side,`${pct}% ${side.toUpperCase()} FLOW`];
+ if(pct>=75&&r.orders>=3)return[side,`${pct}% ${esc(sideName(r,side)).toUpperCase()}${kindOf(r)==='prop'?' FLOW':''}`];
 }
 function card(r){
- const t=r.over+r.under||1,op=100*r.over/t,side=r.over>=r.under?'over':'under',mv=Math.round((r.now-r.first)*100),b=badge(r,t,side);
+ const game=kindOf(r)==='game',t=r.over+r.under||1,op=100*r.over/t,side=r.over>=r.under?'over':'under',mv=Math.round((r.now-r.first)*100),b=badge(r,t,side);
  const ini=r.player.replace(/\s+(Jr\.?|Sr\.?|II|III|IV)$/,'').split(/\s+/).map(w=>w[0]).filter((c,i,a)=>!i||i===a.length-1).join('');
  let h=0;for(const c of r.player)h=(h*31+c.charCodeAt(0))%360;
- const notes=r.big.slice(-3).reverse().map(x=>`🐋 ${usd(x.dollars)} on ${cap(x.side)} at ${cents(x.price)} (${am(x.price)}), ${when(x.ts,{weekday:'short',...clock})}`);
+ const notes=r.big.slice(-3).reverse().map(x=>`🐋 ${usd(x.dollars)} on ${esc(sideName(r,x.side))} at ${cents(x.price)} (${am(x.price)}), ${when(x.ts,{weekday:'short',...clock})}`);
  if(r.match==='split')notes.push('Exchanges lean opposite ways');
  return `<article class="card ${r.lean||''} ${fresh.has(r.id)?'fresh':''}">${b?`<div class="badge ${b[0]}">${b[1]}</div>`:''}
- <div class="top"><div class="av" aria-hidden="true" style="background:linear-gradient(145deg,hsl(${h} 60% 42%),hsl(${(h+40)%360} 65% 24%))">${esc(ini)}<span>${r.league==='NBA'?'🏀':'🏒'}</span></div>
- <div class="who"><div class="name">${esc(r.player)}</div><div class="stat">${r.line} ${esc(r.stat)}</div>
- <div class="dim">${r.league} · ${r.exchange}${r.start?` · ${r.start_est?'about ':''}${when(r.start,{weekday:'short',...clock})}`:''}</div></div>
- <div class="right"><div class="price">Over ${cents(r.now)} (${am(r.now)})</div><div class="mv ${mv>0?'up':mv<0?'down':''}">${mv?(mv>0?'▲ up ':'▼ down ')+Math.abs(mv)+'¢':'no move'}</div></div></div>
+ <div class="top"><div class="av" aria-hidden="true" style="background:linear-gradient(145deg,hsl(${h} 60% 42%),hsl(${(h+40)%360} 65% 24%))">${game?(r.league==='NHL'?'🏒':'🏀'):esc(ini)+`<span>${r.league==='NHL'?'🏒':'🏀'}</span>`}</div>
+ <div class="who"><div class="name">${esc(r.player)}</div><div class="stat">${game?(r.stat==='Total'?`Total ${r.line}`:esc(r.stat)):`${r.line} ${esc(r.stat)}`}</div>
+ <div class="dim">${LNAME[r.league].slice(3)} · ${r.exchange}${r.start?` · ${r.start_est?'about ':''}${when(r.start,{weekday:'short',...clock})}`:''}</div></div>
+ <div class="right">${game?`<div class="team">${esc(sideName(r,'over'))}</div>`:''}<div class="price">${game?'':'Over '}${cents(r.now)} (${am(r.now)})</div><div class="mv ${mv>0?'up':mv<0?'down':''}">${mv?(mv>0?'▲ up ':'▼ down ')+Math.abs(mv)+'¢':'no move'}</div></div></div>
  <div class="flow"><div class="bar">${op>0?`<i class="o" style="width:${op}%"></i>`:''}${op<100?`<i class="u" style="width:${100-op}%"></i>`:''}</div><div class="orders">${r.orders} order${r.orders===1?'':'s'}</div></div>
- <div class="split"><span>Over ${usd(r.over)}</span><span>Under ${usd(r.under)}</span></div>
+ <div class="split"><span>${esc(sideName(r,'over'))} ${usd(r.over)}</span><span>${esc(sideName(r,'under'))} ${usd(r.under)}</span></div>
  ${notes.length?`<div class="note">${notes.map(n=>`<div>${n}</div>`).join('')}</div>`:''}</article>`}
 
 function draw(force){
  if(!D)return;
- const [L,E,S,W,q]=IDS.map(id=>$(id).value),Q=q.trim().toLowerCase();
- for(const id of IDS.slice(0,4))$(id).classList.toggle('on',!!$(id).value);
- const open=D.rows.filter(r=>!r.start||r.start*1000>Date.now());
+ const [K,L,E,S,W,q]=IDS.map(id=>$(id).value),Q=q.trim().toLowerCase();
+ for(const id of IDS.slice(1,5))$(id).classList.toggle('on',!!$(id).value);
+ const open=D.rows.filter(r=>kindOf(r)===K&&(!r.start||r.start*1000>Date.now()));
  const rows=open.filter(r=>(!L||r.league===L)&&(!E||r.exchange===E)&&(!S||r.stat===S)&&(!Q||r.player.toLowerCase().includes(Q))
   &&(!W||(W==='lean'?r.lean:W==='big'?r.big.length:r.match==='agree')));
  const key=rows.map(r=>r.id).join();if(!force&&key===shown)return;shown=key;
- $('count').hidden=false;$('count').textContent=`${rows.length} ${rows.length===open.length?'':`of ${open.length} `}active prop${open.length===1?'':'s'}`;
- $('list').innerHTML=rows.slice(0,150).map(card).join('')||`<div class="empty">${open.length?'No props match these filters.':'No games in the window yet. Props show up here as tip-off gets closer.'}</div>`}
+ $('count').hidden=false;$('count').textContent=`${rows.length} ${rows.length===open.length?'':`of ${open.length} `}active ${K==='game'?'line':'prop'}${open.length===1?'':'s'}`;
+ $('list').innerHTML=rows.slice(0,150).map(card).join('')||`<div class="empty">${open.length?'Nothing matches these filters.':'No games in the window yet. They show up here as start time gets closer.'}</div>`}
 
 function status(){
  if(!D){$('live').textContent=failed?'Offline':'Loading';$('meta').textContent=failed?'No data yet. Trying again every minute.':'';return}
@@ -117,7 +126,7 @@ function status(){
 
 function stats(){
  const el=$('stat'),want=el.value||(saved.stat||'');
- const all=[...new Set([...D.rows.map(r=>r.stat),...(want?[want]:[])])].sort();
+ const all=[...new Set([...D.rows.filter(r=>kindOf(r)===$('kind').value).map(r=>r.stat),...(want?[want]:[])])].sort();
  el.length=1;for(const s of all)el.add(new Option(s,s));el.value=want;saved.stat=''}
 
 async function load(){
@@ -131,7 +140,7 @@ async function load(){
  }catch(e){failed=true}
  busy=false;status()}
 
-for(const id of IDS)$(id).addEventListener('input',()=>{draw(true);
+for(const id of IDS)$(id).addEventListener('input',()=>{if(id==='kind'){leagues($('league').value);$('stat').value='';if(D)stats()}draw(true);
  try{localStorage.setItem('propflow',JSON.stringify(Object.fromEntries(IDS.map(i=>[i,$(i).value]))))}catch(e){}});
 load();setInterval(load,POLL);setInterval(()=>{status();draw()},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
