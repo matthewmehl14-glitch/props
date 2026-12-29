@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NBA + NHL player prop money flow from Kalshi, Novig and Polymarket public feeds.
+"""Player prop and game line money flow from Kalshi, Novig and Polymarket public feeds.
 
 No API keys needed. Standard library only.
     python flow.py              pull data, write site/data.json, send Discord alerts
@@ -17,15 +17,20 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 # ---------------- settings ----------------
-BIG_TRADE = 250          # one order risking at least this many dollars
-LEAN_MIN_DOLLARS = 500   # total taker dollars needed before a lean counts
+# Player props and game lines trade at very different sizes, so each has its own cutoffs (dollars).
+#   big:   one order risking at least this much
+#   lean:  total taker dollars needed before a lean counts
+#   agree: taker dollars an exchange needs to count as agreeing
+#   min:   skip markets with fewer $1 contracts traded than this
+LIMITS = {
+    "prop": {"big": 250, "lean": 500, "agree": 50, "min": 50},
+    "game": {"big": 5000, "lean": 10000, "agree": 500, "min": 500},
+}
 LEAN_SHARE = 0.75        # share of taker dollars on one side
 LEAN_MOVE = 0.02         # price must also have moved this far toward that side
 PRICE_RANGE = (0.10, 0.90)   # ignore extreme prices for alerts
-MIN_CONTRACTS = 50       # skip markets with fewer $1 contracts traded
 FRESH_MINUTES = 60       # never alert on a big trade older than this
-MAX_ALERTS = 10          # per run
-AGREE_MIN_DOLLARS = 50   # exchanges need this much taker money to count as agreeing
+MAX_ALERTS = 10          # per run, for props and game lines separately
 MAX_HOURS_AHEAD = 12     # only games starting within this many hours
 WORKERS = 4
 
@@ -58,6 +63,36 @@ POLY_TYPES = {
     "nhl": {"hockey_player_goals": "Goals", "hockey_player_points": "Points",
             "hockey_player_assists": "Assists", "hockey_player_saves": "Saves",
             "hockey_player_shots_on_goal": "Shots on goal"},
+}
+
+# Game lines: our league name -> each exchange's code for it.
+GAME_LEAGUES = {
+    "NBA": {"kalshi": "KXNBA", "novig": "NBA", "poly": "nba", "tag": 745},
+    "NHL": {"kalshi": "KXNHL", "novig": "NHL", "poly": "nhl", "tag": 899},
+    "NCAAM": {"kalshi": "KXNCAAMB", "novig": "NCAAB", "poly": "cbb", "tag": 101954},
+    "NCAAW": {"kalshi": "KXNCAAWB", "novig": "NCAAWB", "poly": "cwbb", "tag": 102003},
+}
+# nickname: place names the exchanges use (Kalshi writes "Los Angeles L", "New York R")
+PRO_TEAMS = {
+    "NBA": {"Hawks": "atlanta", "Celtics": "boston", "Nets": "brooklyn", "Hornets": "charlotte",
+            "Bulls": "chicago", "Cavaliers": "cleveland", "Mavericks": "dallas", "Nuggets": "denver",
+            "Pistons": "detroit", "Warriors": "golden state", "Rockets": "houston", "Pacers": "indiana",
+            "Clippers": "los angeles c", "Lakers": "los angeles l", "Grizzlies": "memphis",
+            "Heat": "miami", "Bucks": "milwaukee", "Timberwolves": "minnesota",
+            "Pelicans": "new orleans", "Knicks": "new york", "Thunder": "oklahoma city",
+            "Magic": "orlando", "76ers": "philadelphia", "Suns": "phoenix", "Trail Blazers": "portland",
+            "Kings": "sacramento", "Spurs": "san antonio", "Raptors": "toronto", "Jazz": "utah",
+            "Wizards": "washington"},
+    "NHL": {"Ducks": "anaheim", "Bruins": "boston", "Sabres": "buffalo", "Flames": "calgary",
+            "Hurricanes": "carolina", "Blackhawks": "chicago", "Avalanche": "colorado",
+            "Blue Jackets": "columbus", "Stars": "dallas", "Red Wings": "detroit", "Oilers": "edmonton",
+            "Panthers": "florida", "Kings": "los angeles", "Wild": "minnesota", "Canadiens": "montreal",
+            "Predators": "nashville", "Devils": "new jersey", "Islanders": "new york i",
+            "Rangers": "new york r", "Senators": "ottawa", "Flyers": "philadelphia",
+            "Penguins": "pittsburgh", "Sharks": "san jose", "Kraken": "seattle", "Blues": "st louis",
+            "Lightning": "tampa bay", "Maple Leafs": "toronto", "Mammoth": "utah",
+            "Canucks": "vancouver", "Golden Knights": "vegas", "Capitals": "washington",
+            "Jets": "winnipeg"},
 }
 
 ROOT = Path(__file__).resolve().parent
@@ -114,6 +149,47 @@ def norm_name(name):
     return " ".join(w for w in s.split() if w not in {"jr", "sr", "ii", "iii", "iv"})
 
 
+def norm_team(name):
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"[^a-z0-9 ]", "", s.replace("-", " "))
+    words = s.split()
+    if len(words) > 1:           # "St. John's" is Saint, "Ohio St." is State
+        words = ["saint" if w == "st" and i == 0 else "state" if w == "st" else w
+                 for i, w in enumerate(words)]
+    s = " ".join(words)
+    for short, full in (("uconn", "connecticut"), ("ole miss", "mississippi"),
+                        ("nc state", "north carolina state"), ("umass", "massachusetts")):
+        if s == short or s.startswith(short + " "):
+            s = full + s[len(short):]
+    return s
+
+
+def team_name(league, name):
+    """Pro teams become their nickname, so 'Los Angeles L' and 'Los Angeles Lakers' match."""
+    if league in PRO_TEAMS:
+        n = re.sub(r"[^a-z0-9 ]", "", unicodedata.normalize("NFKD", name)
+                   .encode("ascii", "ignore").decode().lower()).strip()
+        for nick, place in PRO_TEAMS[league].items():
+            if n == place or n == nick.lower() or n.endswith(" " + nick.lower()):
+                return nick
+    return name.strip()
+
+
+def same_team(a, b):
+    """Equal, or one is the other plus a mascot ('Villanova' / 'Villanova Wildcats')."""
+    a, b = norm_team(a), norm_team(b)
+    return a == b or a.startswith(b + " ") or b.startswith(a + " ")
+
+
+def game_market(exchange, league, stat, a, b, line, **rest):
+    """Side A is stored as 'over' and side B as 'under', so props and games share the same math.
+    For spreads, line is side A's number."""
+    sides = {"Moneyline": [a, b], "Total": ["Over", "Under"]}.get(stat) or \
+        [f"{a} {line:+g}", f"{b} {-line:+g}"]
+    return {"kind": "game", "exchange": exchange, "league": league, "stat": stat, "a": a, "b": b,
+            "player": f"{a} vs {b}", "line": line, "sides": sides, **rest}
+
+
 def american(p):
     if not 0 < p < 1:
         return "n/a"
@@ -140,7 +216,8 @@ def kalshi_markets():
             n += 1
             finish = m.get("occurrence_datetime") or m.get("expected_expiration_time")
             out.append({
-                "id": "K:" + m["ticker"], "ref": m["ticker"], "exchange": "Kalshi",
+                "id": "K:" + m["ticker"], "legs": [(m["ticker"], False)], "exchange": "Kalshi",
+                "kind": "prop", "sides": ["Over", "Under"],
                 "league": league, "stat": stat, "player": m["title"].split(":")[0].strip(),
                 "line": float(m["floor_strike"]),
                 "date": datetime.strptime(d.group(1).title(), "%y%b%d").date().isoformat(),
@@ -153,17 +230,77 @@ def kalshi_markets():
     return out
 
 
-def kalshi_orders(m):
-    """Fills in the same second on the same side are treated as one order."""
+def kalshi_games():
+    out = []
+    for league, code in GAME_LEAGUES.items():
+        prefix, teams, n = code["kalshi"], {}, 0
+        for part in ("GAME", "SPREAD", "TOTAL"):
+            for e in pages(f"{KALSHI}/events", {"series_ticker": prefix + part, "status": "open",
+                                                "limit": 200}, "events", "cursor", "cursor"):
+                names = re.split(r" (?:vs\.?|at) ", e["title"].split(": ")[0])
+                abbrs = re.split(r" (?:vs\.?|at) ", e.get("sub_title", "").split(" (")[0])
+                if len(names) == 2 and len(abbrs) == 2:
+                    teams.setdefault(e["event_ticker"].split("-", 1)[1],
+                                     ([team_name(league, x) for x in names], abbrs))
+        money = {}
+        for part, stat in (("GAME", "Moneyline"), ("SPREAD", "Spread"), ("TOTAL", "Total")):
+            for m in pages(f"{KALSHI}/markets", {"series_ticker": prefix + part, "status": "open",
+                                                 "limit": 1000}, "markets", "cursor", "cursor"):
+                key = m["event_ticker"].split("-", 1)[1]
+                d = re.match(r"\d{2}[A-Z]{3}\d{2}", key)
+                if key not in teams or not d:
+                    continue
+                (a, b), abbrs = teams[key]
+                finish = m.get("occurrence_datetime") or m.get("expected_expiration_time")
+                base = {"date": datetime.strptime(d.group().title(), "%y%b%d").date().isoformat(),
+                        "start": parse_ts(finish) - 3 * 3600 if finish else None, "start_est": True}
+                bid, ask = float(m.get("yes_bid_dollars") or 0), float(m.get("yes_ask_dollars") or 0)
+                volume, strike = float(m.get("volume_fp") or 0), m.get("floor_strike")
+                flip = False
+                if stat != "Total":
+                    team = re.sub(r"\d+$", "", m["ticker"].rsplit("-", 1)[1])
+                    if team not in abbrs:
+                        continue
+                    flip = team == abbrs[1]            # Yes on team B is No on team A
+                    if flip:
+                        bid, ask = (1 - ask if ask else 0), (1 - bid if bid else 0)
+                if stat == "Moneyline":
+                    # Kalshi has one market per team. Both are the same bet, so combine them.
+                    g = money.get(key)
+                    if not g:
+                        n += 1
+                        g = money[key] = game_market("Kalshi", league, stat, a, b, 0, id="K:" + m["event_ticker"],
+                                                     legs=[], volume=0, bid=bid, ask=ask, **base)
+                        out.append(g)
+                    g["legs"].append((m["ticker"], flip))
+                    g["volume"] += volume
+                    g["bid"] = max(g["bid"], bid)
+                    g["ask"] = min(x for x in (g["ask"], ask) if x) if g["ask"] or ask else 0
+                elif strike is not None:
+                    n += 1
+                    line = float(strike) if stat == "Total" or flip else -float(strike)
+                    out.append(game_market("Kalshi", league, stat, a, b, line, id="K:" + m["ticker"],
+                                           legs=[(m["ticker"], flip)], volume=volume, bid=bid, ask=ask, **base))
+        print(f"  Kalshi {league}: {n} game lines")
+    return out
+
+
+def kalshi_orders(m, since):
+    """One order can fill in pieces. Those pieces share the exact same timestamp and side."""
     groups = {}
-    for t in pages(f"{KALSHI}/markets/trades", {"ticker": m["ref"], "limit": 1000},
-                   "trades", "cursor", "cursor"):
-        side = "over" if (t.get("taker_outcome_side") or t.get("taker_side")) == "yes" else "under"
-        price = float(t["yes_price_dollars"] if side == "over" else t["no_price_dollars"])
-        qty, ts = float(t["count_fp"]), parse_ts(t["created_time"])
-        g = groups.setdefault((int(ts), side), {"ts": int(ts), "side": side, "qty": 0, "cost": 0})
-        g["qty"] += qty
-        g["cost"] += qty * price
+    for ticker, flip in m["legs"]:
+        params = {"ticker": ticker, "limit": 1000}
+        if since:
+            params["min_ts"] = int(since) - 1
+        for t in pages(f"{KALSHI}/markets/trades", params, "trades", "cursor", "cursor"):
+            yes = (t.get("taker_outcome_side") or t.get("taker_side")) == "yes"
+            side = "over" if yes != flip else "under"
+            price = float(t["yes_price_dollars"] if yes else t["no_price_dollars"])
+            qty = float(t["count_fp"])
+            g = groups.setdefault((ticker, t["created_time"], side),
+                                  {"ts": parse_ts(t["created_time"]), "side": side, "qty": 0, "cost": 0})
+            g["qty"] += qty
+            g["cost"] += qty * price
     return list(groups.values())
 
 
@@ -184,6 +321,7 @@ def novig_markets():
             under_bid = float((sides["UNDER"].get("bid") or {}).get("price") or 0)
             out.append({
                 "id": "N:" + m["marketId"], "ref": m["marketId"], "exchange": "Novig",
+                "kind": "prop", "sides": ["Over", "Under"],
                 "league": league, "stat": types[m["marketType"]], "player": name.group(1),
                 "line": float(m["strike"]),
                 "date": datetime.fromtimestamp(start, ET).date().isoformat(),
@@ -197,11 +335,53 @@ def novig_markets():
     return out
 
 
-def novig_takes(market_id):
+def novig_games():
+    out = []
+    for league, code in GAME_LEAGUES.items():
+        where, n = {"league": code["novig"]}, 0
+        names = {}
+        for e in pages(f"{NOVIG}/catalog/events", {**where, "status": "OPEN_PREGAME", "limit": 500},
+                       "items", "next", "after"):
+            pair = e.get("description", "").split(" @ ")
+            if len(pair) == 2:
+                names[e["eventId"]] = [team_name(league, x) for x in pair]
+        kinds = {"MONEY": "Moneyline", "SPREAD": "Spread", "TOTAL": "Total"}
+        for m in pages(f"{NOVIG}/catalog/markets", {**where, "marketType": ",".join(kinds),
+                                                    "eventStatus": "OPEN_PREGAME", "limit": 5000},
+                       "items", "next", "after"):
+            stat, sides = kinds.get(m["marketType"]), {o.get("side"): o for o in m.get("outcomes", [])}
+            one, two = ("OVER", "UNDER") if stat == "Total" else ("AWAY", "HOME")
+            if not stat or m["eventId"] not in names or not {one, two} <= sides.keys():
+                continue
+            line = 0
+            if stat == "Total":
+                line = float(m["strike"])
+            elif stat == "Spread":           # the away team's number, as in "HOU -23.5"
+                num = re.search(r"([+-]\d+(?:\.\d+)?)$", sides[one].get("name", ""))
+                if not num:
+                    continue
+                line = float(num.group(1))
+            n += 1
+            start, (a, b) = m["startsTs"] / 1000, names[m["eventId"]]
+            other = float((sides[two].get("bid") or {}).get("price") or 0)
+            g = game_market("Novig", league, stat, a, b, line, id="N:" + m["marketId"], ref=m["marketId"],
+                            date=datetime.fromtimestamp(start, ET).date().isoformat(), start=start,
+                            start_est=False, volume=(m.get("volume") or 0) / 100,
+                            bid=float((sides[one].get("bid") or {}).get("price") or 0),
+                            ask=1 - other if other else 0, over_id=sides[one]["outcomeId"])
+            g["player"] = f"{a} @ {b}"
+            out.append(g)
+        print(f"  Novig {league}: {n} game lines")
+    return out
+
+
+def novig_takes(market_id, since=0):
     """API fills grouped into taker orders, keeping the outcome exactly as reported."""
     takes = {}
     for t in pages(f"{NOVIG}/catalog/markets/{market_id}/trades", {"limit": 5000},
                    "items", "next", "after"):
+        if t["ts"] / 1000 < since - 60:      # newest first, so the rest is already counted
+            break
         g = takes.setdefault((t["takeId"], t["outcomeId"]),
                              {"ts": t["ts"] / 1000, "outcome": t["outcomeId"], "qty": 0, "cost": 0})
         g["qty"] += t["qty"] / 100
@@ -209,9 +389,9 @@ def novig_takes(market_id):
     return list(takes.values())
 
 
-def novig_orders(m, basis):
+def novig_orders(m, basis, since):
     out = []
-    for t in novig_takes(m["ref"]):
+    for t in novig_takes(m["ref"], since):
         over, cost = t["outcome"] == m["over_id"], t["cost"]
         if basis == "maker":           # reported outcome is the resting order's side: flip it
             over, cost = not over, t["qty"] - cost
@@ -264,7 +444,7 @@ def poly_markets():
             offset = 0
             while True:
                 page = fetch(POLY_MARKETS, {"closed": "false", "sports_market_types": kind,
-                                            "volume_num_min": MIN_CONTRACTS, "order": "id",
+                                            "volume_num_min": LIMITS["prop"]["min"], "order": "id",
                                             "ascending": "false", "limit": 100, "offset": offset})
                 if not page:
                     break
@@ -278,6 +458,7 @@ def poly_markets():
                     start = parse_ts(m["gameStartTime"])
                     out.append({
                         "id": "P:" + m["conditionId"], "ref": m["conditionId"], "exchange": "Polymarket",
+                        "kind": "prop", "sides": ["Over", "Under"],
                         "league": league.upper(), "stat": stat,
                         "player": m["question"].split(":")[0].strip(), "line": float(m["line"]),
                         "date": datetime.fromtimestamp(start, ET).date().isoformat(),
@@ -288,16 +469,63 @@ def poly_markets():
     return out
 
 
-def poly_orders(m):
+def poly_games():
+    out = []
+    for league, code in GAME_LEAGUES.items():
+        n = 0
+        for kind, stat in (("moneyline", "Moneyline"), ("spreads", "Spread"), ("totals", "Total")):
+            offset = 0
+            while True:
+                page = fetch(POLY_MARKETS, {"closed": "false", "sports_market_types": kind, "tag_id": code["tag"],
+                                            "volume_num_min": LIMITS["game"]["min"], "order": "id",
+                                            "ascending": "false", "limit": 100, "offset": offset})
+                if not page:
+                    break
+                offset += len(page)
+                for m in page:
+                    title = ((m.get("events") or [{}])[0].get("title") or "").split(" - ")[0]
+                    pair = re.split(r" vs\.? ", title)
+                    outs = m.get("outcomes") or []
+                    outs = json.loads(outs) if isinstance(outs, str) else outs
+                    if (not m.get("slug", "").startswith(code["poly"] + "-") or not m.get("gameStartTime")
+                            or len(pair) != 2 or len(outs) != 2):
+                        continue
+                    bid, ask, line, flip = float(m.get("bestBid") or 0), float(m.get("bestAsk") or 0), 0, False
+                    if stat != "Moneyline":
+                        if m.get("line") is None:
+                            continue
+                        line = float(m["line"])
+                    if stat == "Total":
+                        if [o.lower() for o in outs] != ["over", "under"]:
+                            continue
+                    elif sorted(outs) != sorted(pair):
+                        continue
+                    elif outs[0] == pair[1]:     # prices and line belong to the first outcome
+                        flip, line = True, -line
+                        bid, ask = (1 - ask if ask else 0), (1 - bid if bid else 0)
+                    n += 1
+                    a, b = (team_name(league, x) for x in pair)
+                    start = parse_ts(m["gameStartTime"])
+                    out.append(game_market(
+                        "Polymarket", league, stat, a, b, line, id="P:" + m["conditionId"], ref=m["conditionId"],
+                        date=datetime.fromtimestamp(start, ET).date().isoformat(), start=start, start_est=False,
+                        volume=float(m.get("volume") or 0), bid=bid, ask=ask,
+                        first_side=outs[1 if flip else 0].lower()))
+        print(f"  Polymarket {league}: {n} traded game lines")
+    return out
+
+
+def poly_orders(m, since):
     """The feed defaults to one row per fill, on the taker's side. Selling Yes counts as the under."""
     groups, params = {}, {"condition": m["ref"], "limit": 1000}
     while True:
         page = fetch(POLY_TRADES, params)
         for t in page.get("data") or []:
             outcome = str(t["outcome"]).lower()
-            if outcome not in ("yes", "no", "over", "under"):
+            if m["kind"] == "prop" and outcome not in ("yes", "no", "over", "under"):
                 continue
-            over, price, qty = outcome in ("yes", "over"), float(t["price"]), float(t["size"])
+            over = outcome == m["first_side"] if m["kind"] == "game" else outcome in ("yes", "over")
+            price, qty = float(t["price"]), float(t["size"])
             if t["side"] == "SELL":
                 over, price = not over, 1 - price
             side = "over" if over else "under"
@@ -306,36 +534,61 @@ def poly_orders(m):
             g["qty"] += qty
             g["cost"] += qty * price
         cursor = (page.get("pagination") or {}).get("next_cursor")
-        if not cursor:
+        rows = page.get("data") or []        # newest first, so stop once the rest is already counted
+        if not cursor or (rows and rows[-1]["timestamp"] < since - 60):
             return list(groups.values())
         params = {"cursor": cursor}      # the cursor carries the filters and page size
 
 
 # ---------------- analysis ----------------
-def summarize(orders, start):
-    orders = sorted((o for o in orders if o["qty"] > 0 and (not start or o["ts"] < start)),
-                    key=lambda o: o["ts"])
-    if not orders:
-        return None
-    for o in orders:
-        o["price"] = o["cost"] / o["qty"]
-        o["over_price"] = o["price"] if o["side"] == "over" else 1 - o["price"]
-    big = [o for o in orders if o["cost"] >= BIG_TRADE and PRICE_RANGE[0] <= o["price"] <= PRICE_RANGE[1]]
-    return {
-        "over": round(sum(o["cost"] for o in orders if o["side"] == "over"), 2),
-        "under": round(sum(o["cost"] for o in orders if o["side"] == "under"), 2),
-        "orders": len(orders),
-        "first": round(orders[0]["over_price"], 4), "last": round(orders[-1]["over_price"], 4),
-        "last_ts": int(orders[-1]["ts"]),
-        "big": [{"ts": int(o["ts"]), "side": o["side"], "price": round(o["price"], 4),
-                 "dollars": round(o["cost"], 2)} for o in big[-20:]],
-    }
+def add_orders(total, orders, limit):
+    """Fold new orders into a market's running totals."""
+    for o in sorted(orders, key=lambda o: o["ts"]):
+        price = o["cost"] / o["qty"]
+        over_price = round(price if o["side"] == "over" else 1 - price, 4)
+        total[o["side"]] = round(total[o["side"]] + o["cost"], 2)
+        total["orders"] += 1
+        if total["first"] is None:
+            total["first"] = over_price
+        total["last"], total["last_ts"] = over_price, int(o["ts"])
+        if o["cost"] >= limit and PRICE_RANGE[0] <= price <= PRICE_RANGE[1]:
+            total["big"].append({"ts": int(o["ts"]), "side": o["side"], "price": round(price, 4),
+                                 "dollars": round(o["cost"], 2)})
+    total["big"] = total["big"][-20:]
+
+
+def link_games(markets):
+    """Give the same game on different exchanges one id. 'swap' marks reversed team order."""
+    games, seen = [], {}
+    rank = {"Novig": 0, "Polymarket": 1, "Kalshi": 2}
+    for m in sorted((m for m in markets if m["kind"] == "game"), key=lambda m: rank[m["exchange"]]):
+        key = (m["exchange"], m["league"], m["date"], m["a"], m["b"])
+        if key not in seen:
+            for i, g in enumerate(games):
+                if (g["league"], g["date"]) != (m["league"], m["date"]):
+                    continue
+                if any(same_team(m["a"], a) and same_team(m["b"], b) for a, b in g["pairs"]):
+                    seen[key] = i, False
+                    g["pairs"].append((m["a"], m["b"]))
+                    break
+                if any(same_team(m["a"], b) and same_team(m["b"], a) for a, b in g["pairs"]):
+                    seen[key] = i, True
+                    g["pairs"].append((m["b"], m["a"]))
+                    break
+            else:
+                games.append({"league": m["league"], "date": m["date"], "pairs": [(m["a"], m["b"])],
+                              "start": None if m["start_est"] else m["start"]})
+                seen[key] = len(games) - 1, False
+        m["gid"], m["swap"] = seen[key]
+        real = games[m["gid"]]["start"]
+        if m["start_est"] and real:
+            m["start"], m["start_est"] = real, False
 
 
 def lean(row):
     """Heavy one-sided taker money that also moved the price its way."""
     total = row["over"] + row["under"]
-    if total < LEAN_MIN_DOLLARS:
+    if total < LIMITS[row["kind"]]["lean"]:
         return None
     side = "over" if row["over"] >= row["under"] else "under"
     move = row["now"] - row["first"]
@@ -350,58 +603,74 @@ def lean(row):
 def build_rows(markets, state, basis):
     # Use the other exchanges' real start times for the same player's Kalshi markets.
     starts = {(m["league"], m["date"], norm_name(m["player"])): m["start"]
-              for m in markets if not m["start_est"]}
+              for m in markets if m["kind"] == "prop" and not m["start_est"]}
     for m in markets:
-        if m["start_est"]:
+        if m["kind"] == "prop" and m["start_est"]:
             real = starts.get((m["league"], m["date"], norm_name(m["player"])))
             if real:
                 m["start"], m["start_est"] = real, False
+    link_games(markets)
     now = time.time()
     latest = now + MAX_HOURS_AHEAD * 3600
-    active = [m for m in markets if m["volume"] >= MIN_CONTRACTS and m["start"] and now < m["start"] <= latest
+    active = [m for m in markets if m["volume"] >= LIMITS[m["kind"]]["min"] and m["start"] and now < m["start"] <= latest
               and (m["exchange"] != "Novig" or basis)]
     old, cache = state.get("cache", {}), {}
 
     def work(m):
-        stamp = [m["volume"], m["start"], basis]
+        """Only trades since the last run are read. Everything earlier is already in the totals."""
+        key = [basis if m["exchange"] == "Novig" else None, m["start"]]
         hit = old.get(m["id"])
-        if hit and hit["stamp"] == stamp:       # nothing traded since last run
-            return m, stamp, hit["sum"]
+        if hit and hit.get("key") != key:
+            hit = None
+        if hit and hit["volume"] == m["volume"] and hit["through"] >= hit["seen"]:
+            return m, hit                        # nothing traded since last run
+        since = hit["through"] if hit else 0
+        through = int(time.time()) - 5           # leave a moment for trades to reach the feed
         try:
-            orders = (kalshi_orders(m) if m["exchange"] == "Kalshi" else
-                      poly_orders(m) if m["exchange"] == "Polymarket" else novig_orders(m, basis))
-            return m, stamp, summarize(orders, m["start"])
+            orders = (kalshi_orders(m, since) if m["exchange"] == "Kalshi" else
+                      poly_orders(m, since) if m["exchange"] == "Polymarket" else
+                      novig_orders(m, basis, since))
         except Exception as e:
-            print(f"  ! trades failed for {m['ref']}: {e}")
-            return m, None, hit["sum"] if hit else None
+            print(f"  ! trades failed for {m['id']}: {e}")
+            return m, hit
+        total = dict(hit["sum"], big=list(hit["sum"]["big"])) if hit else \
+            {"over": 0, "under": 0, "orders": 0, "first": None, "last": None, "last_ts": 0, "big": []}
+        add_orders(total, [o for o in orders if o["qty"] > 0 and since <= o["ts"] < min(through, m["start"])],
+                   LIMITS[m["kind"]]["big"])
+        return m, {"key": key, "volume": m["volume"], "seen": now, "through": through, "sum": total}
 
-    rows = []
+    rows, links = [], {}
     with ThreadPoolExecutor(WORKERS) as pool:
-        for m, stamp, s in pool.map(work, active):
-            if stamp:
-                cache[m["id"]] = {"stamp": stamp, "sum": s}
-            if not s:
+        for m, saved in pool.map(work, active):
+            if not saved:
                 continue
-            row = {k: m[k] for k in ("id", "exchange", "league", "stat", "player", "line", "date",
-                                     "start", "start_est")}
-            row.update(s)
-            row["now"] = mid_price(m["bid"], m["ask"], s["last"])
+            cache[m["id"]] = saved
+            if not saved["sum"]["orders"]:
+                continue
+            row = {k: m[k] for k in ("id", "kind", "exchange", "league", "stat", "player", "line", "sides",
+                                     "date", "start", "start_est")}
+            row.update(saved["sum"])
+            row["now"] = mid_price(m["bid"], m["ask"], row["last"])
             row["lean"] = lean(row)
             rows.append(row)
+            if m["kind"] == "game":
+                line = -m["line"] if m["swap"] and m["stat"] == "Spread" else m["line"]
+                links[m["id"]] = (m["gid"], m["stat"], line), m["swap"] and m["stat"] != "Total"
+            else:
+                links[m["id"]] = (m["league"], m["date"], norm_name(m["player"]), m["stat"], m["line"]), False
     state["cache"] = cache
 
-    # Same player, stat, line and date on two or more exchanges, leaning the same way.
+    # The same bet on two or more exchanges, leaning the same way.
     groups = defaultdict(list)
     for r in rows:
         r["match"] = None
-        if r["over"] + r["under"] < AGREE_MIN_DOLLARS:
-            continue
-        groups[(r["league"], r["date"], norm_name(r["player"]), r["stat"], r["line"])].append(r)
+        if r["over"] + r["under"] >= LIMITS[r["kind"]]["agree"]:
+            groups[links[r["id"]][0]].append(r)
     for g in groups.values():
-        tops = {("over" if r["over"] >= r["under"] else "under") for r in g}
-        both = len({r["exchange"] for r in g}) >= 2
-        for r in g:
-            r["match"] = ("agree" if len(tops) == 1 else "split") if both else None
+        tops = {(r["over"] >= r["under"]) != links[r["id"]][1] for r in g}
+        if len({r["exchange"] for r in g}) >= 2:
+            for r in g:
+                r["match"] = "agree" if len(tops) == 1 else "split"
     rows.sort(key=lambda r: (r["lean"] is None, -(r["over"] + r["under"])))
     return rows
 
@@ -412,6 +681,7 @@ def find_alerts(rows, sent):
     for r in rows:
         base = {"exchange": r["exchange"], "league": r["league"], "player": r["player"],
                 "stat": r["stat"], "line": r["line"], "start": r["start"], "id": r["id"],
+                "kind": r["kind"], "sides": r["sides"],
                 "match": r["match"]}
         if r["lean"]:
             side = r["lean"]
@@ -424,7 +694,17 @@ def find_alerts(rows, sent):
                             "dollars": b["dollars"], "share": None,
                             "key": f"{r['id']}|big|{b['ts']}|{b['side']}"})
     out = [a for a in out if a["key"] not in sent]
-    return sorted(out, key=lambda a: -a["dollars"])[:MAX_ALERTS]
+    out.sort(key=lambda a: -a["dollars"])
+    return [a for kind in LIMITS for a in [x for x in out if x["kind"] == kind][:MAX_ALERTS]]
+
+
+def bet_label(a):
+    side = a["sides"][a["side"] == "under"]
+    if a["kind"] == "prop":
+        return f"{a['player']} {side} {a['line']:g} {a['stat']}"
+    if a["stat"] == "Total":
+        return f"{a['player']}: {side} {a['line']:g}"
+    return f"{a['player']}: {side}" + (" moneyline" if a["stat"] == "Moneyline" else "")
 
 
 def send_discord(alerts):
@@ -438,7 +718,7 @@ def send_discord(alerts):
         both = " · exchanges agree" if a["match"] == "agree" else ""
         when = datetime.fromtimestamp(a["start"], CT).strftime("%a %-I:%M %p CT") if a["start"] else ""
         lines.append(f"**{head}** · {a['league']} · {a['exchange']}{both}\n"
-                     f"{a['player']} {a['side'].title()} {a['line']:g} {a['stat']} at "
+                     f"{bet_label(a)} at "
                      f"{a['price'] * 100:.0f}¢ ({american(a['price'])})\n"
                      f"${a['dollars']:,.0f}{extra} · {when}")
     # Discord's limit is 2,000 characters a message.
@@ -464,15 +744,16 @@ def update_log(alerts, rows):
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for a in alerts:
         log.append({"alert_time": now, "type": a["type"], "exchange": a["exchange"], "league": a["league"],
-                    "player": a["player"], "stat": a["stat"], "side": a["side"], "line": a["line"],
-                    "price": round(a["price"], 4), "dollars": round(a["dollars"], 2),
+                    "player": a["player"], "stat": a["stat"],
+                    "side": a["side"] if a["kind"] == "prop" else a["sides"][a["side"] == "under"],
+                    "line": a["line"], "price": round(a["price"], 4), "dollars": round(a["dollars"], 2),
                     "start": datetime.fromtimestamp(a["start"], timezone.utc).isoformat() if a["start"] else "",
                     "key": a["key"]})
     live = {r["id"]: r for r in rows}
     for e in log:
         r = live.get(e["key"].split("|")[0])
         if r:
-            p = r["now"] if e["side"] == "over" else 1 - r["now"]
+            p = r["now"] if e["key"].split("|")[-1] == "over" else 1 - r["now"]
             e["latest_price"], e["latest_time"] = round(p, 4), now
             e["clv_cents"] = round((p - float(e["price"])) * 100, 1)
     if log:
@@ -487,14 +768,16 @@ def main():
     alerts_on = "--no-alerts" not in sys.argv
     state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
     markets, errors = [], []
-    for name, fn in (("Kalshi", kalshi_markets), ("Novig", novig_markets),
-                     ("Polymarket", poly_markets)):
+    sources = (("Kalshi props", kalshi_markets), ("Kalshi game lines", kalshi_games),
+               ("Novig props", novig_markets), ("Novig game lines", novig_games),
+               ("Polymarket props", poly_markets), ("Polymarket game lines", poly_games))
+    for name, fn in sources:
         try:
             markets += fn()
         except Exception as e:
             errors.append(f"{name} unavailable: {e}")
             print(f"  ! {errors[-1]}")
-    if len(errors) == 3:
+    if len(errors) == len(sources):
         sys.exit("All exchanges failed; keeping the last published page.")
 
     check = state.get("novig_side", {})
@@ -525,7 +808,7 @@ def main():
     DATA_FILE.write_text(json.dumps({"updated": int(time.time()), "errors": errors, "rows": rows}))
     STATE_FILE.parent.mkdir(exist_ok=True)
     STATE_FILE.write_text(json.dumps(state))
-    print(f"  {len(rows)} props with pregame trades")
+    print(f"  {len(rows)} markets with pregame trades")
 
 
 if __name__ == "__main__":
