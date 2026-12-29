@@ -25,6 +25,7 @@ PRICE_RANGE = (0.10, 0.90)   # ignore extreme prices for alerts
 MIN_CONTRACTS = 50       # skip markets with fewer $1 contracts traded
 FRESH_MINUTES = 60       # never alert on a big trade older than this
 MAX_ALERTS = 10          # per run
+MAX_HOURS_AHEAD = 12     # only games starting within this many hours
 WORKERS = 4
 
 KALSHI = "https://api.elections.kalshi.com/trade-api/v2"
@@ -290,7 +291,8 @@ def build_rows(markets, state, basis):
             if real:
                 m["start"], m["start_est"] = real, False
     now = time.time()
-    active = [m for m in markets if m["volume"] >= MIN_CONTRACTS and (not m["start"] or m["start"] > now)
+    latest = now + MAX_HOURS_AHEAD * 3600
+    active = [m for m in markets if m["volume"] >= MIN_CONTRACTS and m["start"] and now < m["start"] <= latest
               and (m["exchange"] == "Kalshi" or basis)]
     old, cache = state.get("cache", {}), {}
 
