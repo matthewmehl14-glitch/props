@@ -58,11 +58,14 @@ select:focus-visible,input:focus-visible{outline:2px solid var(--o2);outline-off
 .team{font-weight:700;margin-bottom:4px;max-width:200px;margin-left:auto;overflow-wrap:anywhere;white-space:normal}
 .price{display:inline-block;padding:5px 11px;border-radius:8px;border:1px solid #3b4d66;background:#223046;font-weight:700}
 .mv{margin-top:5px;font-size:.88rem;color:var(--dim)}.mv.up{color:var(--up)}.mv.down{color:var(--down)}
-.flow{position:relative;margin:18px 0 10px}
-.bar{display:flex;gap:4px;height:10px}.bar i{border-radius:5px;transition:width .8s}
-.o{background:linear-gradient(90deg,var(--o1),var(--o2));box-shadow:0 0 12px #4fc3f766}.u{background:linear-gradient(90deg,var(--u1),var(--u2));box-shadow:0 0 12px #ff9a3d59}
-.orders{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:1px 12px;border-radius:99px;background:#13202f;border:1px solid #58708c;font-size:.82rem;font-weight:700;white-space:nowrap}
-.split{display:flex;gap:14px;justify-content:space-between;font-weight:600}.split span:last-child{text-align:right}
+.tot{display:flex;justify-content:space-between;margin:14px 0 4px}.tot div:last-child{text-align:right}
+.tot span{display:block;color:var(--dim);font-size:.88rem}.tot b{font-size:1.4rem;font-weight:700;line-height:1.2}
+.lab{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;margin:9px 0 4px;font-size:.9rem;font-weight:600}
+.lab span{overflow-wrap:anywhere}.lab span:last-child{text-align:right}.lab em{font-style:normal;color:var(--dim)}
+.bar{display:flex;gap:3px;height:34px;border-radius:10px;overflow:hidden}
+.bar i{display:flex;align-items:center;min-width:3px;padding:0 10px;font-style:normal;font-weight:700;color:#fff;overflow:hidden}
+.bar i:empty{padding:0}.bar .u:last-child{justify-content:flex-end}
+.o{background:#2b6fd3}.u{background:#b8521c}
 .note{margin:12px -16px -14px;padding:8px 16px;border-top:1px solid var(--line);background:#0e1826b3;border-radius:0 0 13px 13px;font-size:.92rem}
 .empty{text-align:center;padding:48px 16px;border:1px dashed var(--line);border-radius:14px}
 @keyframes pulse{50%{opacity:.3}}@keyframes flash{0%{box-shadow:0 0 0 2px var(--o2),0 0 40px #4fe0e8aa}}
@@ -110,6 +113,9 @@ function badge(r,t,side){
  if(pct>=75&&price>=.8)return['mute','HEAVY FAVORITE'];
  if(pct>=75&&r.orders>=3)return[side,`${pct}% ${esc(sideName(r,side)).toUpperCase()}${kindOf(r)==='prop'?' FLOW':''}`];
 }
+function split(title,pct,left,right){
+ const p=Math.round(pct),seg=(c,w,n)=>w>0?`<i class="${c}" style="width:${w}%">${n>=13?n+'%':''}</i>`:'';   // tiny slices are too narrow for a label
+ return `<div class="lab"><span>${left}</span><em>${title}</em><span>${right}</span></div><div class="bar" role="img" aria-label="${title}: ${p}% to ${100-p}%">${seg('o',pct,p)}${seg('u',100-pct,100-p)}</div>`}
 function card(r){
  const game=kindOf(r)==='game',t=r.over+r.under||1,op=100*r.over/t,side=r.over>=r.under?'over':'under',mv=Math.round((r.now-r.first)*100),b=badge(r,t,side);
  const ini=r.player.replace(/\s+(Jr\.?|Sr\.?|II|III|IV)$/,'').split(/\s+/).map(w=>w[0]).filter((c,i,a)=>!i||i===a.length-1).join('');
@@ -121,8 +127,9 @@ function card(r){
  <div class="who"><div class="name">${esc(r.player)}</div><div class="stat">${game?(r.stat==='Total'?`Total ${r.line}`:esc(r.stat)):`${r.line} ${esc(r.stat)}`}</div>
  <div class="dim">${LNAME[r.league].slice(3)} · ${r.exchange}${r.start?` · ${r.start_est?'about ':''}${when(r.start,{weekday:'short',...clock})}`:''}</div></div>
  <div class="right">${game?`<div class="team">${esc(sideName(r,'over'))}</div>`:''}<div class="price">${game?'':'Over '}${cents(r.now)} (${am(r.now)})</div><div class="mv ${mv>0?'up':mv<0?'down':''}">${mv?(mv>0?'▲ up ':'▼ down ')+Math.abs(mv)+'¢':'no move'}</div></div></div>
- <div class="flow"><div class="bar">${op>0?`<i class="o" style="width:${op}%"></i>`:''}${op<100?`<i class="u" style="width:${100-op}%"></i>`:''}</div><div class="orders">${r.orders} order${r.orders===1?'':'s'}</div></div>
- <div class="split"><span>${esc(sideName(r,'over'))} ${usd(r.over)}</span><span>${esc(sideName(r,'under'))} ${usd(r.under)}</span></div>
+ <div class="tot"><div><span>Total handle</span><b>${usd(r.over+r.under)}</b></div><div><span>Total bets</span><b>${r.orders.toLocaleString('en-US')}</b></div></div>
+ ${r.over_n==null?'':split('Bet %',100*r.over_n/(r.orders||1),`${esc(sideName(r,'over'))} · ${r.over_n.toLocaleString('en-US')}`,`${esc(sideName(r,'under'))} · ${r.under_n.toLocaleString('en-US')}`)}
+ ${split('Money %',op,`${esc(sideName(r,'over'))} · ${usd(r.over)}`,`${esc(sideName(r,'under'))} · ${usd(r.under)}`)}
  ${notes.length?`<div class="note">${notes.map(n=>`<div>${n}</div>`).join('')}</div>`:''}</article>`}
 
 function draw(force){
