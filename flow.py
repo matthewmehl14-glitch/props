@@ -8,7 +8,7 @@ No API keys needed. Standard library only.
 "Money" always means TAKER dollars: what was risked by whoever crossed the spread.
 Trades after game start are ignored.
 """
-import csv, io, json, os, re, sys, time, unicodedata
+import csv, io, json, os, re, sys, threading, time, unicodedata
 import urllib.error, urllib.parse, urllib.request
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -32,7 +32,10 @@ PRICE_RANGE = (0.10, 0.90)   # ignore extreme prices for alerts
 FRESH_MINUTES = 60       # never alert on a big trade older than this
 MAX_ALERTS = 10          # per run, for props and game lines separately
 MAX_HOURS_AHEAD = 12     # only games starting within this many hours
-WORKERS = 4
+RUN_SECONDS = 180        # stop loading trades this long after starting; the next run picks up the rest
+GAME_LINE_RANGE = (0.15, 0.85)   # skip spreads and totals priced outside this (far-off alternate lines)
+REQUESTS_PER_SECOND = 15 # per exchange. Kalshi's basic limit works out to about 20
+WORKERS = 8
 
 KALSHI = "https://api.elections.kalshi.com/trade-api/v2"
 NOVIG = "https://api.novig.com/v3/public"
@@ -106,13 +109,26 @@ CT = ZoneInfo("America/Chicago")
 
 
 # ---------------- helpers ----------------
+_lock, _next_slot = threading.Lock(), {}
+
+
+def pace(url):
+    """Space out requests so an exchange doesn't start refusing them."""
+    host = urllib.parse.urlsplit(url).netloc
+    with _lock:
+        slot = max(time.time(), _next_slot.get(host, 0))
+        _next_slot[host] = slot + 1 / REQUESTS_PER_SECOND
+    time.sleep(max(0, slot - time.time()))
+
+
 def fetch(url, params=None, raw=False, tries=5):
     if params:
         url += "?" + urllib.parse.urlencode(params, safe=",")
     for attempt in range(tries):
         req = urllib.request.Request(url, headers={"User-Agent": "prop-flow/1.0"})
+        pace(url)
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=20) as r:
                 body = r.read()
             return body if raw else json.loads(body)
         except urllib.error.HTTPError as e:
@@ -600,7 +616,15 @@ def lean(row):
     return None
 
 
-def build_rows(markets, state, basis):
+def worth_loading(m, old):
+    """Skip far-off alternate lines, unless they were already being followed."""
+    if m["kind"] == "prop" or m["stat"] == "Moneyline" or m["id"] in old:
+        return True
+    low, high = GAME_LINE_RANGE
+    return m["bid"] <= high and (not m["ask"] or m["ask"] >= low)
+
+
+def build_rows(markets, state, basis, errors, deadline):
     # Use the other exchanges' real start times for the same player's Kalshi markets.
     starts = {(m["league"], m["date"], norm_name(m["player"])): m["start"]
               for m in markets if m["kind"] == "prop" and not m["start_est"]}
@@ -615,6 +639,9 @@ def build_rows(markets, state, basis):
     active = [m for m in markets if m["volume"] >= LIMITS[m["kind"]]["min"] and m["start"] and now < m["start"] <= latest
               and (m["exchange"] != "Novig" or basis)]
     old, cache = state.get("cache", {}), {}
+    active = [m for m in active if worth_loading(m, old)]
+    # Most new trading first, so the time limit only ever delays the quiet markets.
+    active.sort(key=lambda m: -(m["volume"] - (old.get(m["id"]) or {}).get("volume", 0)))
 
     def work(m):
         """Only trades since the last run are read. Everything earlier is already in the totals."""
@@ -624,6 +651,8 @@ def build_rows(markets, state, basis):
             hit = None
         if hit and hit["volume"] == m["volume"] and hit["through"] >= hit["seen"]:
             return m, hit                        # nothing traded since last run
+        if time.time() > deadline:
+            return m, hit                        # out of time: keep the last totals for now
         since = hit["through"] if hit else 0
         through = int(time.time()) - 5           # leave a moment for trades to reach the feed
         try:
@@ -639,10 +668,11 @@ def build_rows(markets, state, basis):
                    LIMITS[m["kind"]]["big"])
         return m, {"key": key, "volume": m["volume"], "seen": now, "through": through, "sum": total}
 
-    rows, links = [], {}
+    rows, links, waiting = [], {}, 0
     with ThreadPoolExecutor(WORKERS) as pool:
         for m, saved in pool.map(work, active):
             if not saved:
+                waiting += 1
                 continue
             cache[m["id"]] = saved
             if not saved["sum"]["orders"]:
@@ -659,6 +689,9 @@ def build_rows(markets, state, basis):
             else:
                 links[m["id"]] = (m["league"], m["date"], norm_name(m["player"]), m["stat"], m["line"]), False
     state["cache"] = cache
+    print(f"  {len(active)} markets in the window, {waiting} not loaded yet")
+    if waiting:
+        errors.append(f"Still loading {waiting:,} quieter markets. They'll fill in over the next few runs")
 
     # The same bet on two or more exchanges, leaning the same way.
     groups = defaultdict(list)
@@ -765,15 +798,18 @@ def update_log(alerts, rows):
 
 # ---------------- main ----------------
 def main():
+    began = time.time()
     alerts_on = "--no-alerts" not in sys.argv
     state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
     markets, errors = [], []
     sources = (("Kalshi props", kalshi_markets), ("Kalshi game lines", kalshi_games),
                ("Novig props", novig_markets), ("Novig game lines", novig_games),
                ("Polymarket props", poly_markets), ("Polymarket game lines", poly_games))
-    for name, fn in sources:
+    with ThreadPoolExecutor(len(sources)) as pool:
+        jobs = [(name, pool.submit(fn)) for name, fn in sources]
+    for name, job in jobs:
         try:
-            markets += fn()
+            markets += job.result()
         except Exception as e:
             errors.append(f"{name} unavailable: {e}")
             print(f"  ! {errors[-1]}")
@@ -793,7 +829,8 @@ def main():
     if not basis and any(m["exchange"] == "Novig" for m in markets):
         errors.append("Novig left out: couldn't confirm which side its takers were on")
 
-    rows = build_rows(markets, state, basis)
+    print(f"  Market lists took {time.time() - began:.0f}s")
+    rows = build_rows(markets, state, basis, errors, max(began + RUN_SECONDS, time.time() + 60))
     if alerts_on:
         cutoff = time.time() - 4 * 86400
         sent = {k: t for k, t in state.get("sent", {}).items() if t > cutoff}
@@ -808,7 +845,7 @@ def main():
     DATA_FILE.write_text(json.dumps({"updated": int(time.time()), "errors": errors, "rows": rows}))
     STATE_FILE.parent.mkdir(exist_ok=True)
     STATE_FILE.write_text(json.dumps(state))
-    print(f"  {len(rows)} markets with pregame trades")
+    print(f"  {len(rows)} markets with pregame trades, {time.time() - began:.0f}s total")
 
 
 if __name__ == "__main__":
