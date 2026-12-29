@@ -1,0 +1,47 @@
+name: Prop money flow
+on:
+  workflow_dispatch:   # run by hand, or trigger from cron-job.org
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: prop-flow
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: flow-state-${{ github.run_id }}
+          restore-keys: flow-state-
+      - run: python flow.py
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+      - uses: actions/cache/save@v4
+        with:
+          path: state
+          key: flow-state-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Save alert log
+        run: |
+          if [ -f alerts_log.csv ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add alerts_log.csv
+            git diff --cached --quiet || (git commit -m "Update alert log" && git pull --rebase && git push)
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
