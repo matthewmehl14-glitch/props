@@ -1,58 +1,138 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Prop money flow</title>
+<meta name="theme-color" content="#0a1220">
+<title>Prop Money Flow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#11151a;--card:#1a2027;--line:#2b343e;--text:#e8edf2;--dim:#9aa7b4;--over:#4da3ff;--under:#f0a04b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif}
-main{max-width:860px;margin:auto;padding:20px 16px 48px}h1{font-size:1.4rem;margin:0}
-.dim{color:var(--dim);font-size:.875rem}#warn{color:var(--under);font-size:.875rem}
-.filters{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
-select,input{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font:inherit;min-height:44px}
-#q{flex:1 1 150px;min-width:0}
-.row{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:10px}
-.top{display:flex;justify-content:space-between;gap:12px}.name{font-weight:650}.right{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.bar{display:flex;gap:2px;height:10px;margin:10px 0 6px;border-radius:5px;overflow:hidden}.bar i{display:block}.o{background:var(--over)}.u{background:var(--under)}
-.split{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums;font-size:.9375rem}
-.sig{margin-top:8px;font-size:.9375rem;font-weight:600}.big{margin-top:4px;font-size:.875rem}
+:root{color-scheme:dark;--bg:#0a1220;--card:#141e2e;--line:#2a3a50;--text:#eef4fb;--dim:#9db0c5;
+--o1:#2f7df0;--o2:#4fe0e8;--u1:#f0702c;--u2:#ffb45a;--up:#4ade80;--down:#ff7b72;--hot:#ff9a3d}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--text);font:500 16px/1.4 Saira,system-ui,sans-serif;font-variant-numeric:tabular-nums;
+background:radial-gradient(900px 500px at 10% -5%,#1b4468 0,transparent 70%),radial-gradient(700px 500px at 100% 25%,#143a4a 0,transparent 70%),var(--bg);background-attachment:fixed}
+main{max-width:900px;margin:auto;padding:24px 16px 56px}
+header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+h1{margin:0;font-size:1.9rem;font-weight:800;line-height:1.1;text-transform:uppercase;color:#5cc4f5;background:linear-gradient(90deg,#4b9bff,#4fe0e8);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+#status{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:.9rem;color:var(--dim)}
+.live{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border-radius:6px;font-weight:700;font-size:.8rem;color:#ffb3ae;background:#4a1a20;border:1px solid #8c3038}
+.live:before{content:"";width:7px;height:7px;border-radius:50%;background:#ff5a52;animation:pulse 2s infinite}
+.live.old{color:var(--dim);background:#1c2838;border-color:var(--line)}.live.old:before{background:var(--dim);animation:none}
+#count{padding:7px 14px;border:1px solid var(--line);border-radius:99px;background:#141e2ecc;font-size:.9rem}
+#warn{color:var(--hot);font-size:.9rem}
+.filters{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 26px}
+select,input{font:inherit;color:var(--text);background:#162133;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 14px}
+select{appearance:none;-webkit-appearance:none;padding-right:34px;cursor:pointer;background-image:linear-gradient(45deg,transparent 50%,var(--dim) 50%),linear-gradient(-45deg,transparent 50%,var(--dim) 50%);background-size:6px 6px;background-position:right 19px center,right 13px center;background-repeat:no-repeat}
+select.on{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
+select:focus-visible,input:focus-visible{outline:2px solid var(--o2);outline-offset:2px}
+#q{flex:1 1 170px;min-width:0}
+.card{position:relative;background:linear-gradient(180deg,#19253799,#111a28cc),var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 16px 14px;margin-bottom:22px}
+.card.over{border-color:#3fb6c9;box-shadow:0 0 20px #4fe0e82e}.card.under{border-color:#c4702f;box-shadow:0 0 20px #ff9a3d2e}
+.card.fresh{animation:flash 2.5s ease-out}
+.badge{position:absolute;top:-13px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 13px;border-radius:99px;font-size:.8rem;font-weight:700;border:1px solid;background:#14202f}
+.badge.hot{color:#ffd0a0;border-color:var(--hot);background:#4a2810;box-shadow:0 0 16px #ff9a3d66}
+.badge.over{color:#a5f0f4;border-color:#3fb6c9;background:#10333f}.badge.under{color:#ffc894;border-color:#c4702f;background:#3b2314}
+.badge.mute{color:var(--dim);border-color:var(--line)}
+.top{display:flex;gap:12px;align-items:flex-start}.who{flex:1;min-width:0}
+.av{position:relative;flex:none;width:58px;height:58px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:1.25rem;border:2px solid #ffffff38}
+.av span{position:absolute;right:-6px;bottom:-5px;font-size:1.05rem;line-height:1}
+.name{font-size:1.15rem;font-weight:700;line-height:1.2}
+.stat{display:inline-block;margin:4px 0;padding:0 9px;border-radius:6px;background:#17344d;color:#a9dcff;font-size:.93rem;font-weight:600}
+.dim{color:var(--dim);font-size:.88rem}
+.right{text-align:right;flex:none}
+.price{display:inline-block;padding:5px 11px;border-radius:8px;border:1px solid #3b4d66;background:#223046;font-weight:700}
+.mv{margin-top:5px;font-size:.88rem;color:var(--dim)}.mv.up{color:var(--up)}.mv.down{color:var(--down)}
+.flow{position:relative;margin:18px 0 10px}
+.bar{display:flex;gap:4px;height:10px}.bar i{border-radius:5px;transition:width .8s}
+.o{background:linear-gradient(90deg,var(--o1),var(--o2));box-shadow:0 0 12px #4fc3f766}.u{background:linear-gradient(90deg,var(--u1),var(--u2));box-shadow:0 0 12px #ff9a3d59}
+.orders{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:1px 12px;border-radius:99px;background:#13202f;border:1px solid #58708c;font-size:.82rem;font-weight:700;white-space:nowrap}
+.split{display:flex;justify-content:space-between;font-weight:600}
+.note{margin:12px -16px -14px;padding:8px 16px;border-top:1px solid var(--line);background:#0e1826b3;border-radius:0 0 13px 13px;font-size:.92rem}
+.empty{text-align:center;padding:48px 16px;border:1px dashed var(--line);border-radius:14px}
+@keyframes pulse{50%{opacity:.3}}@keyframes flash{0%{box-shadow:0 0 0 2px var(--o2),0 0 40px #4fe0e8aa}}
+@media(max-width:520px){h1{font-size:1.6rem}.filters select{flex:1 1 calc(50% - 5px);min-width:0}.filters input{flex-basis:100%}
+.av{width:46px;height:46px;font-size:1rem}.price{font-size:.92rem;padding:4px 8px}.top{gap:10px}.mv{font-size:.8rem}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><main>
-<h1>Prop money flow</h1>
-<div class="dim" id="meta">Loading…</div><div id="warn"></div>
+<header><div><h1>Prop Money Flow</h1><div id="status" role="status"><span id="live" class="live old">Loading</span><span id="meta"></span></div></div><div id="count" hidden></div></header>
+<div id="warn"></div>
 <div class="filters">
-<select id="league" aria-label="League"><option value="">NBA + NHL</option><option>NBA</option><option>NHL</option></select>
+<select id="league" aria-label="League"><option value="">NBA + NHL</option><option value="NBA">🏀 NBA</option><option value="NHL">🏒 NHL</option></select>
 <select id="ex" aria-label="Exchange"><option value="">Both exchanges</option><option>Kalshi</option><option>Novig</option></select>
 <select id="stat" aria-label="Stat"><option value="">All stats</option></select>
-<select id="show" aria-label="Show"><option value="">All props</option><option value="lean">One-sided money</option><option value="big">Big trades</option><option value="agree">Both exchanges agree</option></select>
-<input id="q" type="search" placeholder="Player" aria-label="Player">
+<select id="show" aria-label="Show"><option value="">All props</option><option value="lean">🔥 Hot props</option><option value="big">🐋 Big bets</option><option value="agree">🤝 Exchanges agree</option></select>
+<input id="q" type="search" placeholder="Search player" aria-label="Search player">
 </div><div id="list"></div>
-<p class="dim">Dollars are what takers risked before game start. The bar shows how that splits between over and under. A taker can be a hedger or market maker, so treat this as a signal to check, not a bet.</p>
+<p class="dim">Dollars are what takers risked before game start. 🔥 Hot props have at least $500, 75% or more on one side, and a price that moved 2¢ or more that way. A taker can be a hedger or market maker, so treat this as a signal to check, not a bet.</p>
 </main><script>
-const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const usd=n=>'$'+Math.round(n).toLocaleString('en-US'),cents=p=>Math.round(p*100)+'¢';
+const POLL=60000,FRESH_MIN=45;            // check for new data every minute; "Live" means under 45 minutes old
+const $=id=>document.getElementById(id),IDS=['league','ex','stat','show','q'];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const usd=n=>'$'+Math.round(n).toLocaleString('en-US'),cents=p=>Math.round(p*100)+'¢',cap=s=>s[0].toUpperCase()+s.slice(1);
 const am=p=>p<=0||p>=1?'':p>=.5?'-'+Math.round(100*p/(1-p)):'+'+Math.round(100*(1-p)/p);
 const when=(t,o)=>new Date(t*1000).toLocaleString('en-US',o),clock={hour:'numeric',minute:'2-digit'};
-const cap=s=>s[0].toUpperCase()+s.slice(1);let D={rows:[]};
+let D=null,totals={},fresh=new Set(),shown='',failed=false,busy=false,saved={};
+try{saved=JSON.parse(localStorage.getItem('propflow')||'{}')}catch(e){}
+for(const id of IDS)if(saved[id]&&id!=='stat')$(id).value=saved[id];
+
+function badge(r,t,side){
+ const pct=Math.round(100*r[side]/t),price=side==='over'?r.now:1-r.now;
+ if(r.lean)return['hot',`🔥 HOT PROP · ${pct}% ${side.toUpperCase()}`];
+ if(r.match==='agree')return[side,`🤝 KALSHI + NOVIG AGREE`];
+ if(r.big.length)return[r.big[r.big.length-1].side,'🐋 BIG BET'];
+ if(pct>=75&&price>=.8)return['mute','HEAVY FAVORITE'];
+ if(pct>=75&&r.orders>=3)return[side,`${pct}% ${side.toUpperCase()} FLOW`];
+}
 function card(r){
- const t=r.over+r.under,op=t?100*r.over/t:50,mv=Math.round((r.now-r.first)*100);
- const sig=[];if(r.lean)sig.push(`One-sided: ${Math.round(100*r[r.lean]/t)}% on the ${r.lean}, and the price followed`);
- if(r.match==='agree')sig.push('Kalshi and Novig lean the same way');if(r.match==='split')sig.push('Kalshi and Novig lean opposite ways');
- const big=r.big.slice(-3).reverse().map(b=>`<div class="big">${usd(b.dollars)} on ${cap(b.side)} at ${cents(b.price)} (${am(b.price)}), ${when(b.ts,{weekday:'short',...clock})}</div>`).join('');
- return `<div class="row"><div class="top"><div><div class="name">${esc(r.player)}</div><div>${r.line} ${esc(r.stat)}</div>
+ const t=r.over+r.under||1,op=100*r.over/t,side=r.over>=r.under?'over':'under',mv=Math.round((r.now-r.first)*100),b=badge(r,t,side);
+ const ini=r.player.replace(/\s+(Jr\.?|Sr\.?|II|III|IV)$/,'').split(/\s+/).map(w=>w[0]).filter((c,i,a)=>!i||i===a.length-1).join('');
+ let h=0;for(const c of r.player)h=(h*31+c.charCodeAt(0))%360;
+ const notes=r.big.slice(-3).reverse().map(x=>`🐋 ${usd(x.dollars)} on ${cap(x.side)} at ${cents(x.price)} (${am(x.price)}), ${when(x.ts,{weekday:'short',...clock})}`);
+ if(r.match==='split')notes.push('Kalshi and Novig lean opposite ways');
+ return `<article class="card ${r.lean||''} ${fresh.has(r.id)?'fresh':''}">${b?`<div class="badge ${b[0]}">${b[1]}</div>`:''}
+ <div class="top"><div class="av" aria-hidden="true" style="background:linear-gradient(145deg,hsl(${h} 60% 42%),hsl(${(h+40)%360} 65% 24%))">${esc(ini)}<span>${r.league==='NBA'?'🏀':'🏒'}</span></div>
+ <div class="who"><div class="name">${esc(r.player)}</div><div class="stat">${r.line} ${esc(r.stat)}</div>
  <div class="dim">${r.league} · ${r.exchange}${r.start?` · ${r.start_est?'about ':''}${when(r.start,{weekday:'short',...clock})}`:''}</div></div>
- <div class="right"><div>Over ${cents(r.now)} (${am(r.now)})</div><div class="dim">${mv?(mv>0?'up ':'down ')+Math.abs(mv)+'¢ from first trade':'no move'}</div></div></div>
- <div class="bar"><i class="o" style="width:${op}%"></i><i class="u" style="width:${100-op}%"></i></div>
- <div class="split"><span>Over ${usd(r.over)}</span><span class="dim">${r.orders} orders</span><span>Under ${usd(r.under)}</span></div>
- ${sig.length?`<div class="sig">${sig.join('. ')}.</div>`:''}${big}</div>`}
-function draw(){
- const L=$('league').value,E=$('ex').value,S=$('stat').value,W=$('show').value,Q=$('q').value.trim().toLowerCase();
- const rows=D.rows.filter(r=>(!L||r.league===L)&&(!E||r.exchange===E)&&(!S||r.stat===S)&&(!Q||r.player.toLowerCase().includes(Q))
-  &&(!W||(W==='lean'?r.lean:W==='big'?r.big.length:r.match==='agree'))&&(!r.start||r.start*1000>Date.now()));
- $('list').innerHTML=rows.slice(0,150).map(card).join('')||'<p>No props match right now. Trading usually picks up on game day.</p>'}
-fetch('data.json?'+Date.now()).then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{D=d;
- const age=Math.round((Date.now()/1000-d.updated)/60);
- $('meta').textContent=`Updated ${when(d.updated,{month:'short',day:'numeric',...clock})}${age>90?`, ${Math.round(age/60)} hours ago`:''}`;
- $('warn').textContent=d.errors.join('. ');
- for(const s of [...new Set(d.rows.map(r=>r.stat))].sort())$('stat').add(new Option(s,s));draw()
-}).catch(()=>$('meta').textContent='No data yet. Run the workflow once.');
-for(const id of['league','ex','stat','show','q'])$(id).addEventListener('input',draw);
+ <div class="right"><div class="price">Over ${cents(r.now)} (${am(r.now)})</div><div class="mv ${mv>0?'up':mv<0?'down':''}">${mv?(mv>0?'▲ up ':'▼ down ')+Math.abs(mv)+'¢':'no move'}</div></div></div>
+ <div class="flow"><div class="bar">${op>0?`<i class="o" style="width:${op}%"></i>`:''}${op<100?`<i class="u" style="width:${100-op}%"></i>`:''}</div><div class="orders">${r.orders} order${r.orders===1?'':'s'}</div></div>
+ <div class="split"><span>Over ${usd(r.over)}</span><span>Under ${usd(r.under)}</span></div>
+ ${notes.length?`<div class="note">${notes.map(n=>`<div>${n}</div>`).join('')}</div>`:''}</article>`}
+
+function draw(force){
+ if(!D)return;
+ const [L,E,S,W,q]=IDS.map(id=>$(id).value),Q=q.trim().toLowerCase();
+ for(const id of IDS.slice(0,4))$(id).classList.toggle('on',!!$(id).value);
+ const open=D.rows.filter(r=>!r.start||r.start*1000>Date.now());
+ const rows=open.filter(r=>(!L||r.league===L)&&(!E||r.exchange===E)&&(!S||r.stat===S)&&(!Q||r.player.toLowerCase().includes(Q))
+  &&(!W||(W==='lean'?r.lean:W==='big'?r.big.length:r.match==='agree')));
+ const key=rows.map(r=>r.id).join();if(!force&&key===shown)return;shown=key;
+ $('count').hidden=false;$('count').textContent=`${rows.length} ${rows.length===open.length?'':`of ${open.length} `}active prop${open.length===1?'':'s'}`;
+ $('list').innerHTML=rows.slice(0,150).map(card).join('')||`<div class="empty">${open.length?'No props match these filters.':'No games in the window yet. Props show up here as tip-off gets closer.'}</div>`}
+
+function status(){
+ if(!D){$('live').textContent=failed?'Offline':'Loading';$('meta').textContent=failed?'No data yet. Trying again every minute.':'';return}
+ const m=Math.max(0,Math.floor((Date.now()/1000-D.updated)/60)),ago=m<1?'just now':m<60?`${m} min ago`:`${Math.floor(m/60)} hr ${m%60} min ago`;
+ $('live').className='live'+(m<FRESH_MIN&&!failed?'':' old');$('live').textContent=failed?'Reconnecting':m<FRESH_MIN?'Live':'Waiting for update';
+ $('meta').textContent=`Updated ${when(D.updated,{month:'short',day:'numeric',...clock})} (${ago})`}
+
+function stats(){
+ const el=$('stat'),want=el.value||(saved.stat||'');
+ const all=[...new Set([...D.rows.map(r=>r.stat),...(want?[want]:[])])].sort();
+ el.length=1;for(const s of all)el.add(new Option(s,s));el.value=want;saved.stat=''}
+
+async function load(){
+ if(busy)return;busy=true;
+ try{
+  const r=await fetch('data.json?'+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();failed=false;
+  if(!D||d.updated>D.updated){
+   const first=!D,next={};fresh=new Set();
+   for(const x of d.rows){next[x.id]=x.over+x.under;if(!first&&next[x.id]!==totals[x.id])fresh.add(x.id)}
+   totals=next;D=d;$('warn').textContent=d.errors.join('. ');stats();draw(true);fresh.clear()}
+ }catch(e){failed=true}
+ busy=false;status()}
+
+for(const id of IDS)$(id).addEventListener('input',()=>{draw(true);
+ try{localStorage.setItem('propflow',JSON.stringify(Object.fromEntries(IDS.map(i=>[i,$(i).value]))))}catch(e){}});
+load();setInterval(load,POLL);setInterval(()=>{status();draw()},15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
 </script></body></html>
