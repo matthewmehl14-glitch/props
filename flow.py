@@ -616,6 +616,26 @@ def lean(row):
     return None
 
 
+def mark_main_lines(markets, rows):
+    """The main line is the one priced closest to 50¢, for each bet on each exchange.
+
+    Untraded lines count too. Otherwise a busy alternate could pass for the main line.
+    """
+    shown, best = {r["id"]: r for r in rows}, {}
+    for m in markets:
+        row = shown.get(m["id"])
+        price = row["now"] if row else mid_price(m["bid"], m["ask"], None)
+        if price is None:
+            continue
+        bet = ("game", m["gid"]) if m["kind"] == "game" else (m["league"], m["date"], norm_name(m["player"]))
+        key, rank = (m["exchange"], m["stat"], *bet), (round(abs(price - 0.5), 4), -m["volume"])
+        if key not in best or rank < best[key][0]:
+            best[key] = rank, m["id"]
+    main = {market_id for _, market_id in best.values()}
+    for r in rows:
+        r["main"] = r["id"] in main
+
+
 def worth_loading(m, old):
     """Skip far-off alternate lines, unless they were already being followed."""
     if m["kind"] == "prop" or m["stat"] == "Moneyline" or m["id"] in old:
@@ -692,6 +712,8 @@ def build_rows(markets, state, basis, errors, deadline):
     print(f"  {len(active)} markets in the window, {waiting} not loaded yet")
     if waiting:
         errors.append(f"Still loading {waiting:,} quieter markets. They'll fill in over the next few runs")
+
+    mark_main_lines(markets, rows)
 
     # The same bet on two or more exchanges, leaning the same way.
     groups = defaultdict(list)
