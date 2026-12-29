@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NBA + NHL player prop money flow from Kalshi and Novig public feeds.
+"""NBA + NHL player prop money flow from Kalshi, Novig and Polymarket public feeds.
 
 No API keys needed. Standard library only.
     python flow.py              pull data, write site/data.json, send Discord alerts
@@ -25,11 +25,14 @@ PRICE_RANGE = (0.10, 0.90)   # ignore extreme prices for alerts
 MIN_CONTRACTS = 50       # skip markets with fewer $1 contracts traded
 FRESH_MINUTES = 60       # never alert on a big trade older than this
 MAX_ALERTS = 10          # per run
+AGREE_MIN_DOLLARS = 50   # exchanges need this much taker money to count as agreeing
 MAX_HOURS_AHEAD = 12     # only games starting within this many hours
 WORKERS = 4
 
 KALSHI = "https://api.elections.kalshi.com/trade-api/v2"
 NOVIG = "https://api.novig.com/v3/public"
+POLY_MARKETS = "https://gamma-api.polymarket.com/markets"
+POLY_TRADES = "https://data-api.polymarket.com/v2/trades"
 NOVIG_FILES = "https://data.novig.com/reporting/trade-data"
 
 # Series with no open markets are simply skipped.
@@ -48,6 +51,13 @@ NOVIG_TYPES = {
             "POINTS_ASSISTS": "Pts+Ast", "REBOUNDS_ASSISTS": "Reb+Ast"},
     "NHL": {"PLAYER_GOALS": "Goals", "POINTS": "Points", "ASSISTS": "Assists",
             "SHOTS_ON_GOAL": "Shots on goal", "SAVES": "Saves"},
+}
+POLY_TYPES = {
+    "nba": {"points": "Points", "rebounds": "Rebounds", "assists": "Assists", "threes": "Threes",
+            "steals": "Steals", "blocks": "Blocks", "assists_points_rebounds": "Pts+Reb+Ast"},
+    "nhl": {"hockey_player_goals": "Goals", "hockey_player_points": "Points",
+            "hockey_player_assists": "Assists", "hockey_player_saves": "Saves",
+            "hockey_player_shots_on_goal": "Shots on goal"},
 }
 
 ROOT = Path(__file__).resolve().parent
@@ -245,6 +255,62 @@ def novig_side_basis():
     return None
 
 
+# ---------------- Polymarket ----------------
+def poly_markets():
+    out = []
+    for league, types in POLY_TYPES.items():
+        n = 0
+        for kind, stat in types.items():
+            offset = 0
+            while True:
+                page = fetch(POLY_MARKETS, {"closed": "false", "sports_market_types": kind,
+                                            "volume_num_min": MIN_CONTRACTS, "order": "id",
+                                            "ascending": "false", "limit": 100, "offset": offset})
+                if not page:
+                    break
+                offset += len(page)
+                for m in page:
+                    # The slug prefix separates the NBA from other leagues using the same types.
+                    if (not m.get("slug", "").startswith(league + "-") or m.get("line") is None
+                            or not m.get("gameStartTime") or ":" not in m.get("question", "")):
+                        continue
+                    n += 1
+                    start = parse_ts(m["gameStartTime"])
+                    out.append({
+                        "id": "P:" + m["conditionId"], "ref": m["conditionId"], "exchange": "Polymarket",
+                        "league": league.upper(), "stat": stat,
+                        "player": m["question"].split(":")[0].strip(), "line": float(m["line"]),
+                        "date": datetime.fromtimestamp(start, ET).date().isoformat(),
+                        "start": start, "start_est": False, "volume": float(m.get("volume") or 0),
+                        "bid": float(m.get("bestBid") or 0), "ask": float(m.get("bestAsk") or 0),
+                    })
+        print(f"  Polymarket {league.upper()}: {n} traded prop markets")
+    return out
+
+
+def poly_orders(m):
+    """The feed defaults to one row per fill, on the taker's side. Selling Yes counts as the under."""
+    groups, params = {}, {"condition": m["ref"], "limit": 1000}
+    while True:
+        page = fetch(POLY_TRADES, params)
+        for t in page.get("data") or []:
+            outcome = str(t["outcome"]).lower()
+            if outcome not in ("yes", "no", "over", "under"):
+                continue
+            over, price, qty = outcome in ("yes", "over"), float(t["price"]), float(t["size"])
+            if t["side"] == "SELL":
+                over, price = not over, 1 - price
+            side = "over" if over else "under"
+            g = groups.setdefault((t["timestamp"], side, t.get("proxy_wallet")),
+                                  {"ts": t["timestamp"], "side": side, "qty": 0, "cost": 0})
+            g["qty"] += qty
+            g["cost"] += qty * price
+        cursor = (page.get("pagination") or {}).get("next_cursor")
+        if not cursor:
+            return list(groups.values())
+        params = {"cursor": cursor}      # the cursor carries the filters and page size
+
+
 # ---------------- analysis ----------------
 def summarize(orders, start):
     orders = sorted((o for o in orders if o["qty"] > 0 and (not start or o["ts"] < start)),
@@ -282,9 +348,9 @@ def lean(row):
 
 
 def build_rows(markets, state, basis):
-    # Use Novig's real start times for the same player's Kalshi markets.
+    # Use the other exchanges' real start times for the same player's Kalshi markets.
     starts = {(m["league"], m["date"], norm_name(m["player"])): m["start"]
-              for m in markets if m["exchange"] == "Novig"}
+              for m in markets if not m["start_est"]}
     for m in markets:
         if m["start_est"]:
             real = starts.get((m["league"], m["date"], norm_name(m["player"])))
@@ -293,7 +359,7 @@ def build_rows(markets, state, basis):
     now = time.time()
     latest = now + MAX_HOURS_AHEAD * 3600
     active = [m for m in markets if m["volume"] >= MIN_CONTRACTS and m["start"] and now < m["start"] <= latest
-              and (m["exchange"] == "Kalshi" or basis)]
+              and (m["exchange"] != "Novig" or basis)]
     old, cache = state.get("cache", {}), {}
 
     def work(m):
@@ -302,7 +368,8 @@ def build_rows(markets, state, basis):
         if hit and hit["stamp"] == stamp:       # nothing traded since last run
             return m, stamp, hit["sum"]
         try:
-            orders = kalshi_orders(m) if m["exchange"] == "Kalshi" else novig_orders(m, basis)
+            orders = (kalshi_orders(m) if m["exchange"] == "Kalshi" else
+                      poly_orders(m) if m["exchange"] == "Polymarket" else novig_orders(m, basis))
             return m, stamp, summarize(orders, m["start"])
         except Exception as e:
             print(f"  ! trades failed for {m['ref']}: {e}")
@@ -323,13 +390,16 @@ def build_rows(markets, state, basis):
             rows.append(row)
     state["cache"] = cache
 
-    # Same player, stat, line and date on both exchanges, leaning the same way.
+    # Same player, stat, line and date on two or more exchanges, leaning the same way.
     groups = defaultdict(list)
     for r in rows:
+        r["match"] = None
+        if r["over"] + r["under"] < AGREE_MIN_DOLLARS:
+            continue
         groups[(r["league"], r["date"], norm_name(r["player"]), r["stat"], r["line"])].append(r)
     for g in groups.values():
         tops = {("over" if r["over"] >= r["under"] else "under") for r in g}
-        both = len({r["exchange"] for r in g}) == 2
+        both = len({r["exchange"] for r in g}) >= 2
         for r in g:
             r["match"] = ("agree" if len(tops) == 1 else "split") if both else None
     rows.sort(key=lambda r: (r["lean"] is None, -(r["over"] + r["under"])))
@@ -365,7 +435,7 @@ def send_discord(alerts):
     for a in alerts:
         head = "🐋 Big trade" if a["type"] == "BIG" else "📈 One-sided money"
         extra = f", {a['share']:.0%} of taker money" if a["share"] else ""
-        both = " · both exchanges agree" if a["match"] == "agree" else ""
+        both = " · exchanges agree" if a["match"] == "agree" else ""
         when = datetime.fromtimestamp(a["start"], CT).strftime("%a %-I:%M %p CT") if a["start"] else ""
         lines.append(f"**{head}** · {a['league']} · {a['exchange']}{both}\n"
                      f"{a['player']} {a['side'].title()} {a['line']:g} {a['stat']} at "
@@ -417,14 +487,15 @@ def main():
     alerts_on = "--no-alerts" not in sys.argv
     state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
     markets, errors = [], []
-    for name, fn in (("Kalshi", kalshi_markets), ("Novig", novig_markets)):
+    for name, fn in (("Kalshi", kalshi_markets), ("Novig", novig_markets),
+                     ("Polymarket", poly_markets)):
         try:
             markets += fn()
         except Exception as e:
             errors.append(f"{name} unavailable: {e}")
             print(f"  ! {errors[-1]}")
-    if len(errors) == 2:
-        sys.exit("Both exchanges failed; keeping the last published page.")
+    if len(errors) == 3:
+        sys.exit("All exchanges failed; keeping the last published page.")
 
     check = state.get("novig_side", {})
     if time.time() - check.get("ts", 0) > 7 * 86400:
