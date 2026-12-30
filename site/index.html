@@ -23,6 +23,8 @@ main{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:24px;ali
 .tr .l{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
 .tr time{font-weight:700;color:#a9dcff}.tr .amt{font-weight:800;font-size:1.1rem}
 .tr b{font-weight:700;overflow-wrap:anywhere}.tr .pick{font-weight:700}.pick.over{color:#7feaf0}.pick.under{color:var(--u2)}
+.tr.hot{background:#3b231455;box-shadow:inset 3px 0 var(--hot)}.tag{font-size:.78rem;font-weight:700;color:var(--dim);margin-right:auto}.tr.hot .tag{color:var(--hot)}.why{font-size:.9rem}
+#ftype{width:100%;margin-top:10px}
 .tr .none{color:var(--dim)}
 @keyframes rowin{0%{background:#1d5560}}
 @media(max-width:1000px){main{grid-template-columns:minmax(0,1fr);padding:24px 16px 56px}#feed{position:static;order:-1;height:auto;max-height:300px}}
@@ -39,7 +41,17 @@ select,input{font:inherit;color:var(--text);background:#162133;border:1px solid 
 select{appearance:none;-webkit-appearance:none;padding-right:34px;cursor:pointer;background-image:linear-gradient(45deg,transparent 50%,var(--dim) 50%),linear-gradient(-45deg,transparent 50%,var(--dim) 50%);background-size:6px 6px;background-position:right 19px center,right 13px center;background-repeat:no-repeat}
 select.kind{font-weight:700;border-color:#3fb6c9;background-color:#10333f}
 select.on{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
-select:focus-visible,input:focus-visible{outline:2px solid var(--o2);outline-offset:2px}
+.ms{position:relative}
+.ms>button{font:inherit;color:var(--text);background:#162133;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 34px 8px 14px;cursor:pointer;width:100%;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+.ms>button:after{content:"";position:absolute;right:14px;top:18px;border:5px solid transparent;border-top-color:var(--dim)}
+.ms.on>button{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
+.menu{position:absolute;z-index:30;top:calc(100% + 6px);left:0;min-width:100%;width:max-content;max-width:calc(100vw - 32px);max-height:min(420px,60vh);overflow-y:auto;padding:6px;background:#162133;border:1px solid #3b4d66;border-radius:12px;box-shadow:0 14px 34px #000a}
+.menu.r{left:auto;right:0}
+.menu label{display:flex;align-items:center;gap:10px;min-height:42px;padding:4px 12px 4px 8px;border-radius:8px;cursor:pointer}.menu label:hover{background:#22314a}
+.menu input{appearance:auto;min-height:0;width:18px;height:18px;padding:0;margin:0;accent-color:#3f8cf0;flex:none}
+.menu .clear{font:inherit;color:#a9dcff;background:none;border:0;padding:9px 8px;cursor:pointer;min-height:42px}.menu .clear:disabled{color:var(--dim);cursor:default}
+.menu .mode{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}.menu .mode div{padding:4px 8px;color:var(--dim);font-size:.88rem}
+.ms>button:focus-visible,.clear:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--o2);outline-offset:2px}
 #q{flex:1 1 170px;min-width:0}
 .card{position:relative;background:linear-gradient(180deg,#19253799,#111a28cc),var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 16px 14px;}
 .card.over{border-color:#3fb6c9;box-shadow:0 0 20px #4fe0e82e}.card.under{border-color:#c4702f;box-shadow:0 0 20px #ff9a3d2e}
@@ -69,7 +81,7 @@ select:focus-visible,input:focus-visible{outline:2px solid var(--o2);outline-off
 .note{margin:12px -16px -14px;padding:8px 16px;border-top:1px solid var(--line);background:#0e1826b3;border-radius:0 0 13px 13px;font-size:.92rem}
 .empty{text-align:center;padding:48px 16px;border:1px dashed var(--line);border-radius:14px}
 @keyframes pulse{50%{opacity:.3}}@keyframes flash{0%{box-shadow:0 0 0 2px var(--o2),0 0 40px #4fe0e8aa}}
-@media(max-width:520px){h1{font-size:1.6rem}.filters select{flex:1 1 calc(50% - 5px);min-width:0}.filters input{flex-basis:100%}
+@media(max-width:520px){h1{font-size:1.6rem}.filters>select,.filters>.ms{flex:1 1 calc(50% - 5px);min-width:0}.ms>button{max-width:none}.filters>input{flex-basis:100%}
 .av{width:46px;height:46px;font-size:1rem}.price{font-size:.92rem;padding:4px 8px}.top{gap:10px}.mv{font-size:.8rem}.team{max-width:110px;font-size:.92rem}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><main>
@@ -78,19 +90,19 @@ select:focus-visible,input:focus-visible{outline:2px solid var(--o2);outline-off
 <div id="warn"></div>
 <div class="filters">
 <select id="kind" class="kind" aria-label="Market type"><option value="prop">Player Props</option><option value="game">Game Lines</option></select>
-<select id="league" aria-label="League"><option value="">All leagues</option></select>
-<select id="ex" aria-label="Exchange"><option value="">All exchanges</option><option>Kalshi</option><option>Novig</option><option>Polymarket</option></select>
-<select id="stat" aria-label="Stat"><option value="">All stats</option></select>
+<div class="ms" id="league"><button type="button" aria-expanded="false" aria-controls="league-menu"></button><div class="menu" id="league-menu" role="group" aria-label="Leagues" hidden></div></div>
+<div class="ms" id="ex"><button type="button" aria-expanded="false" aria-controls="ex-menu"></button><div class="menu" id="ex-menu" role="group" aria-label="Exchanges" hidden></div></div>
+<div class="ms" id="stat"><button type="button" aria-expanded="false" aria-controls="stat-menu"></button><div class="menu" id="stat-menu" role="group" aria-label="Stats" hidden></div></div>
 <select id="lines" aria-label="Lines"><option value="">All lines</option><option value="main">Main lines only</option></select>
-<select id="show" aria-label="Show"><option value="">All activity</option><option value="lean">🔥 Hot</option><option value="big">🐋 Big bets</option><option value="agree">🤝 Exchanges agree</option></select>
+<div class="ms" id="show"><button type="button" aria-expanded="false" aria-controls="show-menu"></button><div class="menu" id="show-menu" role="group" aria-label="Activity" hidden></div></div>
 <input id="q" type="search" placeholder="Search" aria-label="Search player or team">
 </div><div id="list"></div>
 <p class="dim">Dollars are what takers risked before game start. 🔥 Hot means 75% or more on one side, a price that moved 2¢ or more that way, and at least <span id="min"></span> bet. The main line is the one priced closest to 50¢ on each exchange. A taker can be a hedger or market maker, so treat this as a signal to check, not a bet.</p>
 </section>
-<aside id="feed" aria-label="Big trades exchanges agree with"><header><h2>🐋 Big trades, exchanges agree</h2><div class="dim">Main lines, newest first. Props $250+, game lines $5,000+.</div></header><div id="trades"></div></aside>
+<aside id="feed" aria-label="Live hot plays and big bets exchanges agree on"><header><h2>Live plays, exchanges agree</h2><div class="dim">Main lines, newest first</div><select id="ftype" aria-label="Live plays shown"><option value="">🔥 Hot + 🐋 big bets</option><option value="hot">🔥 Hot only</option><option value="big">🐋 Big bets only</option></select></header><div id="trades"></div></aside>
 </main><script>
 const POLL=60000,FRESH_MIN=45;            // check for new data every minute; "Live" means under 45 minutes old
-const $=id=>document.getElementById(id),IDS=['kind','league','ex','stat','show','q','lines'];
+const $=id=>document.getElementById(id),IDS=['kind','q','lines','ftype'];
 const LEAGUES={prop:['NBA','NHL'],game:['NBA','NHL','NCAAM','NCAAW']},LNAME={NBA:'🏀 NBA',NHL:'🏒 NHL',NCAAM:"🏀 NCAA Men's",NCAAW:"🏀 NCAA Women's"};
 const kindOf=r=>r.kind||'prop',sideName=(r,s)=>r.kind==='game'?r.sides[s==='over'?0:1]:cap(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -100,10 +112,33 @@ const when=(t,o)=>new Date(t*1000).toLocaleString('en-US',o),clock={hour:'numeri
 let D=null,totals={},fresh=new Set(),shown='',failed=false,busy=false,saved={};
 try{saved=JSON.parse(localStorage.getItem('propflow')||'{}')}catch(e){}
 if(saved.kind)$('kind').value=saved.kind;
-function leagues(want){const el=$('league');el.length=1;for(const l of LEAGUES[$('kind').value])el.add(new Option(LNAME[l],l));
- el.value=LEAGUES[$('kind').value].includes(want)?want:'';$('min').textContent=$('kind').value==='game'?'$10,000':'$500'}
-leagues(saved.league);
-for(const id of ['ex','show','q','lines'])if(saved[id])$(id).value=saved[id];
+for(const id of ['q','lines','ftype'])if(saved[id])$(id).value=saved[id];
+
+// Dropdowns that take several choices. Nothing ticked means everything is shown.
+const MS={league:'All leagues',ex:'All exchanges',stat:'All stats',show:'All activity'},PICK={},OPTS={};
+for(const id in MS)PICK[id]=new Set([].concat(saved[id]||[]).filter(Boolean));       // older saves held one value
+let mode=saved.mode==='any'?'any':'all';
+function label(id){const n=PICK[id].size,names=(OPTS[id]||[]).filter(o=>PICK[id].has(o[0])).map(o=>o[1]);
+ $(id).firstChild.textContent=!n?MS[id]:n>2?`${n} picked`:names.join(id==='show'&&mode==='all'?' + ':', ');$(id).classList.toggle('on',n>0);
+ const c=$(id).querySelector('.clear');if(c)c.disabled=!n}
+function options(id,opts){
+ if(JSON.stringify(opts)!==JSON.stringify(OPTS[id])){                                   // rebuild only on change, so an open menu stays put
+  OPTS[id]=opts;
+  $(id).lastChild.innerHTML=`<button type="button" class="clear">${MS[id]}</button>`+opts.map(([v,t])=>`<label><input type="checkbox" value="${esc(v)}" ${PICK[id].has(v)?'checked':''}>${esc(t)}</label>`).join('')
+   +(id==='show'?`<div class="mode"><div>If you pick more than one</div>${[['all','Must match all of them'],['any','Can match any of them']].map(([v,t])=>`<label><input type="radio" name="mode" value="${v}" ${mode===v?'checked':''}>${t}</label>`).join('')}</div>`:'')}
+ label(id)}
+function leagues(){const has=LEAGUES[$('kind').value];for(const l of [...PICK.league])if(!has.includes(l))PICK.league.delete(l);
+ options('league',has.map(l=>[l,LNAME[l]]));$('min').textContent=$('kind').value==='game'?'$10,000':'$500'}
+leagues();options('ex',['Kalshi','Novig','Polymarket'].map(x=>[x,x]));options('stat',[...PICK.stat].map(x=>[x,x]));
+options('show',[['lean','🔥 Hot'],['big','🐋 Big bets'],['agree','🤝 Exchanges agree']]);
+function shut(except){for(const id in MS)if(id!==except){$(id).lastChild.hidden=true;$(id).firstChild.setAttribute('aria-expanded','false')}}
+for(const id in MS){const b=$(id).firstChild,m=$(id).lastChild;
+ b.addEventListener('click',()=>{shut(id);m.hidden=!m.hidden;b.setAttribute('aria-expanded',String(!m.hidden));
+  if(!m.hidden){m.classList.remove('r');m.classList.toggle('r',m.getBoundingClientRect().right>innerWidth-8)}});
+ m.addEventListener('change',e=>{const t=e.target;if(t.type==='radio')mode=t.value;else PICK[id][t.checked?'add':'delete'](t.value);label(id);changed()});
+ m.addEventListener('click',e=>{if(!e.target.classList.contains('clear'))return;PICK[id].clear();for(const c of m.querySelectorAll('[type=checkbox]'))c.checked=false;label(id);changed();b.focus()})}
+document.addEventListener('click',e=>{const o=e.target.closest('.ms');shut(o&&o.id)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const o=Object.keys(MS).find(id=>!$(id).lastChild.hidden);shut();if(o)$(o).firstChild.focus()}});
 
 function badge(r,t,side){
  const pct=Math.round(100*r[side]/t),price=side==='over'?r.now:1-r.now;
@@ -134,11 +169,14 @@ function card(r){
 
 function draw(force){
  if(!D)return;
- const [K,L,E,S,W,q,M]=IDS.map(id=>$(id).value),Q=q.trim().toLowerCase();
- for(const id of ['league','ex','stat','show','lines'])$(id).classList.toggle('on',!!$(id).value);
+ const K=$('kind').value,M=$('lines').value,Q=$('q').value.trim().toLowerCase(),W=[...PICK.show],ok=(id,v)=>!PICK[id].size||PICK[id].has(v);
+ $('lines').classList.toggle('on',!!M);
+ // Hot and big together means big bets on the hot side, not against it
+ const both=mode==='all'&&PICK.show.has('lean')&&PICK.show.has('big');
+ const is=(r,w)=>w==='lean'?!!r.lean:w==='big'?(both?r.big.some(b=>b.side===r.lean):r.big.length>0):r.match==='agree';
  const open=D.rows.filter(r=>kindOf(r)===K&&(!r.start||r.start*1000>Date.now()));
- const rows=open.filter(r=>(!L||r.league===L)&&(!E||r.exchange===E)&&(!S||r.stat===S)&&(!M||r.main!==false)&&(!Q||r.player.toLowerCase().includes(Q))
-  &&(!W||(W==='lean'?r.lean:W==='big'?r.big.length:r.match==='agree')));
+ const rows=open.filter(r=>ok('league',r.league)&&ok('ex',r.exchange)&&ok('stat',r.stat)&&(!M||r.main!==false)&&(!Q||r.player.toLowerCase().includes(Q))
+  &&(!W.length||(mode==='all'?W.every(w=>is(r,w)):W.some(w=>is(r,w)))));
  const key=rows.map(r=>r.id).join();if(!force&&key===shown)return;shown=key;
  $('count').hidden=false;$('count').textContent=`${rows.length} ${rows.length===open.length?'':`of ${open.length} `}active ${K==='game'?'line':'prop'}${open.length===1?'':'s'}`;
  $('list').innerHTML=rows.slice(0,150).map(card).join('')||`<div class="empty">${open.length?'Nothing matches these filters.':'No games in the window yet. They show up here as start time gets closer.'}</div>`}
@@ -146,21 +184,24 @@ function draw(force){
 let known=null,feedKey='';
 function feed(){
  if(!D)return;
- const items=[];
+ const items=[],F=$('ftype').value;
  for(const r of D.rows){
   if(r.match!=='agree'||r.main===false||(r.start&&r.start*1000<Date.now()))continue;
   const side=r.over>=r.under?'over':'under';           // the side the exchanges agree on
-  for(const b of r.big)if(b.side===side)items.push({r,b,k:r.id+b.ts+b.side+b.dollars})}
+  const bigs=r.big.filter(b=>b.side===side);
+  if(r.lean===side&&r.hot_ts)items.push({r,hot:true,n:bigs.length,k:r.id+'hot'+side,b:{ts:r.hot_ts,side,price:side==='over'?r.now:1-r.now,dollars:r[side]}});
+  for(const b of bigs)items.push({r,b,k:r.id+b.ts+b.side+b.dollars})}
  items.sort((x,y)=>y.b.ts-x.b.ts);
- const top=items.slice(0,100),today=new Date().toDateString(),key=today+top.map(x=>x.k).join();
+ const top=items.filter(x=>!F||(F==='hot')===!!x.hot).slice(0,100),today=new Date().toDateString(),key=F+today+top.map(x=>x.k+(x.hot?x.b.dollars+x.b.price+x.n:'')).join();
  if(key===feedKey)return;feedKey=key;
- $('trades').innerHTML=top.map(({r,b,k})=>{
+ $('trades').innerHTML=top.map(({r,b,k,hot,n})=>{
   const game=kindOf(r)==='game',old=new Date(b.ts*1000).toDateString()!==today,name=esc(sideName(r,b.side));
   const pick=game?(r.stat==='Total'?`${name} ${r.line}`:r.stat==='Moneyline'?`${name} moneyline`:name):`${name} ${r.line} ${esc(r.stat)}`;
-  return `<div class="tr ${known&&!known.has(k)?'new':''}"><div class="l"><time>${when(b.ts,old?{weekday:'short',...clock}:clock)}</time><span class="amt">${usd(b.dollars)}</span></div>
+  return `<div class="tr ${hot?'hot':''} ${known&&!known.has(k)?'new':''}"><div class="l"><time>${when(b.ts,old?{weekday:'short',...clock}:clock)}</time><span class="tag">${hot?'🔥 HOT':'🐋 BIG BET'}</span><span class="amt">${usd(b.dollars)}</span></div>
   <div><b>${esc(r.player)}</b></div><div class="l"><span class="pick ${b.side}">${pick}</span><span>${cents(b.price)} (${am(b.price)})</span></div>
+  ${hot?`<div class="why">${Math.round(100*r[b.side]/(r.over+r.under))}% of the money${n?`, ${n} big bet${n>1?'s':''}`:''}</div>`:''}
   <div class="dim">${LNAME[r.league].slice(3)} · ${r.exchange}${r.start?` · starts ${when(r.start,clock)}`:''}</div></div>`}).join('')
-  ||'<div class="tr none">No big trades yet where the exchanges agree on a main line. They\'ll show up here as they come in.</div>';
+  ||'<div class="tr none">Nothing yet where the exchanges agree on a main line. They\'ll show up here as they come in.</div>';
  known=new Set([...(known||[]),...items.map(x=>x.k)])}
 
 function status(){
@@ -170,9 +211,8 @@ function status(){
  $('meta').textContent=`Updated ${when(D.updated,{month:'short',day:'numeric',...clock})} (${ago})`}
 
 function stats(){
- const el=$('stat'),want=el.value||(saved.stat||'');
- const all=[...new Set([...D.rows.filter(r=>kindOf(r)===$('kind').value).map(r=>r.stat),...(want?[want]:[])])].sort();
- el.length=1;for(const s of all)el.add(new Option(s,s));el.value=want;saved.stat=''}
+ const all=new Set(D.rows.filter(r=>kindOf(r)===$('kind').value).map(r=>r.stat));for(const s of PICK.stat)all.add(s);
+ options('stat',[...all].sort().map(x=>[x,x]))}
 
 async function load(){
  if(busy)return;busy=true;
@@ -185,8 +225,9 @@ async function load(){
  }catch(e){failed=true}
  busy=false;status()}
 
-for(const id of IDS)$(id).addEventListener('input',()=>{if(id==='kind'){leagues($('league').value);$('stat').value='';if(D)stats()}draw(true);
- try{localStorage.setItem('propflow',JSON.stringify(Object.fromEntries(IDS.map(i=>[i,$(i).value]))))}catch(e){}});
+function changed(){draw(true);feed();
+ try{localStorage.setItem('propflow',JSON.stringify({...Object.fromEntries(IDS.map(i=>[i,$(i).value])),...Object.fromEntries(Object.keys(MS).map(i=>[i,[...PICK[i]]])),mode}))}catch(e){}}
+for(const id of IDS)$(id).addEventListener('input',()=>{if(id==='kind'){PICK.stat.clear();leagues();if(D)stats()}changed()});
 load();setInterval(load,POLL);setInterval(()=>{status();draw();feed()},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
 </script></body></html>
