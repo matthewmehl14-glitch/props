@@ -721,6 +721,15 @@ def build_rows(markets, state, basis, errors, deadline):
 
     mark_main_lines(markets, rows)
 
+    # When each market first turned hot. Kept if it cools off and comes back, so it can't keep jumping
+    # to the top of the page's live list. On the very first run, the last trade is the best estimate.
+    first_run, was = "hot" not in state, state.get("hot", {})
+    state["hot"] = {k: t for k, t in was.items() if k.rsplit("|", 1)[0] in cache}
+    for r in rows:
+        r["hot_ts"] = None
+        if r["lean"]:
+            r["hot_ts"] = state["hot"].setdefault(f"{r['id']}|{r['lean']}", r["last_ts"] if first_run else int(now))
+
     # The same bet on two or more exchanges, leaning the same way.
     groups = defaultdict(list)
     for r in rows:
