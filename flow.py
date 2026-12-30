@@ -103,7 +103,7 @@ STATE_FILE = ROOT / "state" / "state.json"
 DATA_FILE = ROOT / "site" / "data.json"
 LOG_FILE = ROOT / "alerts_log.csv"
 LOG_FIELDS = ["alert_time", "type", "exchange", "league", "player", "stat", "side", "line",
-              "price", "dollars", "start", "latest_price", "latest_time", "clv_cents", "key"]
+              "price", "dollars", "start", "latest_price", "latest_time", "clv_cents", "key", "match", "main"]
 ET = ZoneInfo("America/New_York")
 CT = ZoneInfo("America/Chicago")
 
@@ -743,7 +743,7 @@ def find_alerts(rows, sent):
         base = {"exchange": r["exchange"], "league": r["league"], "player": r["player"],
                 "stat": r["stat"], "line": r["line"], "start": r["start"], "id": r["id"],
                 "kind": r["kind"], "sides": r["sides"],
-                "match": r["match"]}
+                "match": r["match"], "main": r["main"]}
         if r["lean"]:
             side = r["lean"]
             price = r["now"] if side == "over" else 1 - r["now"]
@@ -809,7 +809,7 @@ def update_log(alerts, rows):
                     "side": a["side"] if a["kind"] == "prop" else a["sides"][a["side"] == "under"],
                     "line": a["line"], "price": round(a["price"], 4), "dollars": round(a["dollars"], 2),
                     "start": datetime.fromtimestamp(a["start"], timezone.utc).isoformat() if a["start"] else "",
-                    "key": a["key"]})
+                    "key": a["key"], "match": a["match"] or "", "main": a["main"]})
     live = {r["id"]: r for r in rows}
     for e in log:
         r = live.get(e["key"].split("|")[0])
