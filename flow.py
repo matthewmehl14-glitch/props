@@ -777,20 +777,86 @@ def bet_label(a):
     return f"{a['player']}: {side}" + (" moneyline" if a["stat"] == "Moneyline" else "")
 
 
+GAME_STATS = {"Moneyline", "Spread", "Total"}
+
+
+def is_a(row):
+    """The log stores the first side (over, or the first team) as 'over'."""
+    return row["key"].split("|")[-1] == "over"
+
+
+def teams(row):
+    return re.split(r" (?:vs|@) ", row["player"], maxsplit=1)
+
+
+def team_of(row):
+    return teams(row)[0 if is_a(row) else 1]
+
+
+def play_id(row):
+    """The same bet can be logged many times. This is what makes two alerts the same bet:
+    same day, league, stat, player or team, line and side, on any exchange."""
+    if row["stat"] in ("Moneyline", "Spread"):
+        return row["game_date"], row["league"], row["stat"], norm_team(team_of(row)), \
+            abs(float(row["line"])), (float(row["line"]) > 0) == is_a(row)
+    who = tuple(sorted(map(norm_team, teams(row)))) if row["stat"] == "Total" else norm_name(row["player"])
+    return row["game_date"], row["league"], row["stat"], who, float(row["line"]), is_a(row)
+
+
+def hot_and_big(log):
+    """Bets logged as both hot and big, on any exchange: {play: the alert that made it both}."""
+    first = {}
+    for r in sorted(log, key=lambda r: r["alert_time"]):
+        first.setdefault(play_id(r), {}).setdefault(r["type"], r)
+    # If both came in the same run, use the hot alert
+    return {p: max((t["LEAN"], t["BIG"]), key=lambda r: r["alert_time"])
+            for p, t in first.items() if len(t) == 2}
+
+
+def newly_both(log, new_keys, rows):
+    """Bets that became hot + big in this run, described for Discord."""
+    recent = []
+    for r in log:
+        if r["start"] and parse_ts(r["start"]) > time.time() - 86400:
+            day = datetime.fromtimestamp(parse_ts(r["start"]), ET).date().isoformat()
+            recent.append({**r, "game_date": day})
+    before = hot_and_big([r for r in recent if r["key"] not in new_keys])
+    after, live, out = hot_and_big(recent), {r["id"]: r for r in rows}, []
+    for play, alert in after.items():
+        if play in before:
+            continue
+        same = [r for r in recent if play_id(r) == play]
+        hot = next(r for r in same if r["type"] == "LEAN")
+        market, hot_market = (live.get(r["key"].split("|")[0]) for r in (alert, hot))
+        if not market:
+            continue
+        side = alert["key"].split("|")[-1]
+        hot_side = hot["key"].split("|")[-1]
+        out.append({
+            "kind": market["kind"], "sides": market["sides"], "side": side, "league": alert["league"],
+            "player": alert["player"], "line": float(alert["line"]), "stat": alert["stat"],
+            "exchange": " + ".join(sorted({r["exchange"] for r in same})), "start": market["start"],
+            "price": market["now"] if side == "over" else 1 - market["now"], "match": market["match"],
+            "hot": hot_market[hot_side] if hot_market else float(hot["dollars"]),
+            "share": hot_market[hot_side] / (hot_market["over"] + hot_market["under"]) if hot_market else None,
+            "big": max((r for r in same if r["type"] == "BIG"), key=lambda r: float(r["dollars"]))})
+    return sorted(out, key=lambda a: -a["hot"])
+
+
 def send_discord(alerts):
     hook = os.environ.get("DISCORD_WEBHOOK_URL")
     if not hook or not alerts:
         return
     lines = []
     for a in alerts:
-        head = "🐋 Big trade" if a["type"] == "BIG" else "📈 One-sided money"
-        extra = f", {a['share']:.0%} of taker money" if a["share"] else ""
-        both = " · exchanges agree" if a["match"] == "agree" else ""
+        share = f", {a['share']:.0%} of the money" if a["share"] else ""
+        note = {"agree": "\n🤝 Exchanges agree", "split": "\n↔️ Another exchange leans the other way"}.get(a["match"], "")
         when = datetime.fromtimestamp(a["start"], CT).strftime("%a %-I:%M %p CT") if a["start"] else ""
-        lines.append(f"**{head}** · {a['league']} · {a['exchange']}{both}\n"
-                     f"{bet_label(a)} at "
+        lines.append(f"**🔥🐋 Hot + big bet** · {a['league']} · {a['exchange']} · {when}\n"
+                     f"**{bet_label(a)}**, now "
                      f"{a['price'] * 100:.0f}¢ ({american(a['price'])})\n"
-                     f"${a['dollars']:,.0f}{extra} · {when}")
+                     f"🔥 ${a['hot']:,.0f}{share} · 🐋 ${float(a['big']['dollars']):,.0f} at "
+                     f"{float(a['big']['price']) * 100:.0f}¢{note}")
     # Discord's limit is 2,000 characters a message.
     chunk = ""
     for line in lines + [None]:
@@ -831,6 +897,7 @@ def update_log(alerts, rows):
             w = csv.DictWriter(f, LOG_FIELDS)
             w.writeheader()
             w.writerows(log)
+    return log
 
 
 # ---------------- main ----------------
@@ -872,11 +939,12 @@ def main():
         cutoff = time.time() - 4 * 86400
         sent = {k: t for k, t in state.get("sent", {}).items() if t > cutoff}
         alerts = find_alerts(rows, sent)
-        send_discord(alerts)
-        update_log(alerts, rows)
+        log = update_log(alerts, rows)       # everything is logged for grading
+        both = newly_both(log, {a["key"] for a in alerts}, rows)
+        send_discord(both)                   # only hot + big bets go to Discord
         sent.update({a["key"]: time.time() for a in alerts})
         state["sent"] = sent
-        print(f"  {len(alerts)} new alerts")
+        print(f"  {len(alerts)} new alerts logged, {len(both)} hot + big sent to Discord")
 
     DATA_FILE.parent.mkdir(exist_ok=True)
     DATA_FILE.write_text(json.dumps({"updated": int(time.time()), "errors": errors, "rows": rows}))
