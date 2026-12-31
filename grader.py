@@ -10,7 +10,8 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flow import ET, KALSHI, NOVIG, POLY_MARKETS, fetch, norm_name, norm_team, same_team, team_name
+from flow import (ET, GAME_STATS, KALSHI, NOVIG, POLY_MARKETS, fetch, hot_and_big, is_a, norm_name,
+                  play_id, same_team, team_name, team_of, teams)
 
 UNIT_DOLLARS = 15       # 1 unit. Every play is graded as risking exactly 1 unit
 HOURS_AFTER_START = 2   # don't look for a result sooner than this
@@ -29,8 +30,6 @@ BASKETBALL = {"Points": ["points"], "Rebounds": ["rebounds"], "Assists": ["assis
               "Pts+Ast": ["points", "assists"], "Reb+Ast": ["rebounds", "assists"]}
 HOCKEY = {"Goals": ["goals"], "Assists": ["assists"], "Points": ["goals", "assists"],
           "Shots on goal": ["shotsTotal"], "Saves": ["saves"]}
-GAME_STATS = {"Moneyline", "Spread", "Total"}
-
 
 class Missing(Exception):
     """The exchange no longer lists this market."""
@@ -41,19 +40,6 @@ def read_csv(path):
         return []
     with path.open(newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
-
-
-def is_a(row):
-    """The log stores the first side (over, or the first team) as 'over'."""
-    return row["key"].split("|")[-1] == "over"
-
-
-def teams(row):
-    return re.split(r" (?:vs|@) ", row["player"], maxsplit=1)
-
-
-def team_of(row):
-    return teams(row)[0 if is_a(row) else 1]
 
 
 def start_of(row):
@@ -211,16 +197,8 @@ def grade(row):
 
 
 # ---------------- report ----------------
-def play_id(row):
-    """The same bet can be logged many times. It counts once in the totals, at the first price logged."""
-    if row["stat"] in ("Moneyline", "Spread"):
-        return row["game_date"], row["league"], row["stat"], norm_team(team_of(row)), \
-            abs(float(row["line"])), (float(row["line"]) > 0) == is_a(row)
-    who = tuple(sorted(map(norm_team, teams(row)))) if row["stat"] == "Total" else norm_name(row["player"])
-    return row["game_date"], row["league"], row["stat"], who, float(row["line"]), is_a(row)
-
-
 def unique(rows):
+    """Each bet counts once, at the first price logged."""
     first = {}
     for r in sorted(rows, key=lambda r: r["alert_time"]):
         first.setdefault(play_id(r), r)
@@ -246,8 +224,16 @@ def summary(rows):
 
 def breakdown(rows):
     is_game = lambda r: r["stat"] in GAME_STATS
-    parts = [("🔥 Hot", [r for r in rows if r["type"] == "LEAN"]),
-             ("🐋 Big bets", [r for r in rows if r["type"] == "BIG"]),
+    both = hot_and_big(rows)                 # priced at the moment it became both
+    rest = [r for r in rows if play_id(r) not in both]
+    both = list(both.values())
+    team = lambda r: r["stat"] in ("Moneyline", "Spread")
+    parts = [("🔥🐋 **Hot + big**", both),
+             ("      Overs", [r for r in both if not team(r) and is_a(r)]),
+             ("      Unders", [r for r in both if not team(r) and not is_a(r)]),
+             ("      Moneylines + spreads", [r for r in both if team(r)]),
+             ("🔥 Hot only", [r for r in rest if r["type"] == "LEAN"]),
+             ("🐋 Big bet only", [r for r in rest if r["type"] == "BIG"]),
              ("🤝 Exchanges agreed", [r for r in rows if r.get("match") == "agree"]),
              ("Player props", [r for r in rows if not is_game(r)]),
              ("Game lines", [r for r in rows if is_game(r)])]
