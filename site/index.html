@@ -106,7 +106,7 @@ select.on{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
 </main><script>
 const POLL=60000,FRESH_MIN=45;            // check for new data every minute; "Live" means under 45 minutes old
 const $=id=>document.getElementById(id),IDS=['kind','q','lines','ftype'];
-const LEAGUES={prop:['NBA','NHL'],game:['NBA','NHL','NCAAM','NCAAW']},LNAME={NBA:'🏀 NBA',NHL:'🏒 NHL',NCAAM:"🏀 NCAA Men's",NCAAW:"🏀 NCAA Women's"};
+const LEAGUES={prop:['NBA','NHL','NFL'],game:['NBA','NHL','NFL','NCAAM','NCAAW']},ICON={NHL:'🏒',NFL:'🏈'},LNAME={NFL:'🏈 NFL',NBA:'🏀 NBA',NHL:'🏒 NHL',NCAAM:"🏀 NCAA Men's",NCAAW:"🏀 NCAA Women's"};
 const kindOf=r=>r.kind||'prop',sideName=(r,s)=>r.kind==='game'?r.sides[s==='over'?0:1]:cap(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const usd=n=>'$'+Math.round(n).toLocaleString('en-US'),cents=p=>Math.round(p*100)+'¢',cap=s=>s[0].toUpperCase()+s.slice(1);
@@ -161,7 +161,7 @@ function card(r){
  const notes=r.big.slice(-3).reverse().map(x=>`🐋 ${usd(x.dollars)} on ${esc(sideName(r,x.side))} at ${cents(x.price)} (${am(x.price)}), ${when(x.ts,{weekday:'short',...clock})}`);
  if(r.match==='split')notes.push('Exchanges lean opposite ways');
  return `<article class="card ${r.lean||''} ${fresh.has(r.id)?'fresh':''}">${b?`<div class="badge ${b[0]}">${b[1]}</div>`:''}
- <div class="top"><div class="av" aria-hidden="true" style="background:linear-gradient(145deg,hsl(${h} 60% 42%),hsl(${(h+40)%360} 65% 24%))">${game?(r.league==='NHL'?'🏒':'🏀'):esc(ini)+`<span>${r.league==='NHL'?'🏒':'🏀'}</span>`}</div>
+ <div class="top"><div class="av" aria-hidden="true" style="background:linear-gradient(145deg,hsl(${h} 60% 42%),hsl(${(h+40)%360} 65% 24%))">${game?(ICON[r.league]||'🏀'):esc(ini)+`<span>${ICON[r.league]||'🏀'}</span>`}</div>
  <div class="who"><div class="name">${esc(r.player)}</div><div class="stat">${game?(r.stat==='Total'?`Total ${r.line}`:esc(r.stat)):`${r.line} ${esc(r.stat)}`}</div>
  <div class="dim">${LNAME[r.league].slice(3)} · ${r.exchange}${r.start?` · ${r.start_est?'about ':''}${when(r.start,{weekday:'short',...clock})}`:''}</div></div>
  <div class="right">${game?`<div class="team">${esc(sideName(r,'over'))}</div>`:''}<div class="price">${game?'':'Over '}${cents(r.now)} (${am(r.now)})</div><div class="mv ${mv>0?'up':mv<0?'down':''}">${mv?(mv>0?'▲ up ':'▼ down ')+Math.abs(mv)+'¢':'no move'}</div></div></div>
