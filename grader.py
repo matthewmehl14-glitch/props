@@ -21,7 +21,7 @@ LOG_FILE, GRADES_FILE = ROOT / "alerts_log.csv", ROOT / "grades.csv"
 FIELDS = ["key", "game_date", "alert_time", "type", "exchange", "league", "player", "stat", "side", "line",
           "price", "match", "result", "units", "clv_cents", "source", "graded_at"]
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/"
-ESPN_LEAGUES = {"NBA": "basketball/nba", "NHL": "hockey/nhl",
+ESPN_LEAGUES = {"NBA": "basketball/nba", "NHL": "hockey/nhl", "NFL": "football/nfl",
                 "NCAAM": "basketball/mens-college-basketball", "NCAAW": "basketball/womens-college-basketball"}
 # ESPN field names. In hockey, shots on goal is "shotsTotal": the column labeled SOG is shootout goals.
 BASKETBALL = {"Points": ["points"], "Rebounds": ["rebounds"], "Assists": ["assists"], "Steals": ["steals"],
@@ -30,6 +30,21 @@ BASKETBALL = {"Points": ["points"], "Rebounds": ["rebounds"], "Assists": ["assis
               "Pts+Ast": ["points", "assists"], "Reb+Ast": ["rebounds", "assists"]}
 HOCKEY = {"Goals": ["goals"], "Assists": ["assists"], "Points": ["goals", "assists"],
           "Shots on goal": ["shotsTotal"], "Saves": ["saves"]}
+# Football players show up once per stat group, so each field names its group.
+FOOTBALL = {"Pass yards": ["passing.passingYards"], "Pass TDs": ["passing.passingTouchdowns"],
+            "Completions": ["passing.completions/passingAttempts"],
+            "Pass attempts": ["passing.completions/passingAttempts"],
+            "Interceptions": ["passing.interceptions"], "Rush yards": ["rushing.rushingYards"],
+            "Rush attempts": ["rushing.rushingAttempts"], "Rec yards": ["receiving.receivingYards"],
+            "Receptions": ["receiving.receptions"],
+            "Rush+Rec yards": ["rushing.rushingYards", "receiving.receivingYards"],
+            "Pass+Rush yards": ["passing.passingYards", "rushing.rushingYards"],
+            "Longest reception": ["receiving.longReception"], "Longest rush": ["rushing.longRushing"],
+            "Kicking points": ["kicking.totalKickingPoints"],
+            "Field goals": ["kicking.fieldGoalsMade/fieldGoalAttempts"],
+            "Touchdowns": ["rushing.rushingTouchdowns", "receiving.receivingTouchdowns",
+                           "kickReturns.kickReturnTouchdowns", "puntReturns.puntReturnTouchdowns"]}
+
 
 class Missing(Exception):
     """The exchange no longer lists this market."""
@@ -114,6 +129,25 @@ def poly_result(row):
     raise Missing
 
 
+def number(text, part=0):
+    """'18/34' and '5-17' are made-attempted. A leading minus, as in -3 rushing yards, is a real negative."""
+    return int(re.findall(r"(?:^-)?\d+", str(text))[part])
+
+
+def football_total(box, player, stat):
+    """None if the player isn't in the box score at all. No catches is a real zero."""
+    found = {}
+    for team in box.get("players", []):
+        for group in team.get("statistics", []):
+            for athlete in group.get("athletes", []):
+                if norm_name(athlete["athlete"]["displayName"]) == norm_name(player) and athlete.get("stats"):
+                    found.update({f"{group['name']}.{k}": v for k, v in zip(group["keys"], athlete["stats"])})
+    if not found:
+        return None
+    part = 1 if stat == "Pass attempts" else 0
+    return sum(number(found[f], part) for f in FOOTBALL[stat] if f in found)
+
+
 _cache = {}
 
 
@@ -156,7 +190,7 @@ def espn_result(row):
         value = compare(score_a + score_b, line) if row["stat"] == "Total" else compare(score_a + line, score_b)
         return (value if value == "PUSH" or is_a(row) else 1 - value), ""
 
-    fields = (HOCKEY if row["league"] == "NHL" else BASKETBALL)[row["stat"]]
+    fields = [] if row["league"] == "NFL" else (HOCKEY if row["league"] == "NHL" else BASKETBALL)[row["stat"]]
     waiting = False
     for e in events:
         done = e["competitions"][0]["status"]["type"]["completed"]
@@ -164,6 +198,12 @@ def espn_result(row):
         if not done:
             continue
         box = espn(path + "/summary", {"event": e["id"]}).get("boxscore", {})
+        if row["league"] == "NFL":
+            total = football_total(box, row["player"], row["stat"])
+            if total is None:
+                continue
+            value = compare(total, line)
+            return (value if value == "PUSH" or is_a(row) else 1 - value), ""
         for team in box.get("players", []):
             for group in team.get("statistics", []):
                 for athlete in group.get("athletes", []):
@@ -174,7 +214,7 @@ def espn_result(row):
                     stats = dict(zip(group["keys"], athlete["stats"]))
                     if not all(f in stats for f in fields):
                         continue
-                    value = compare(sum(int(str(stats[f]).split("-")[0]) for f in fields), line)
+                    value = compare(sum(number(stats[f]) for f in fields), line)
                     return (value if value == "PUSH" or is_a(row) else 1 - value), ""
     return None, "" if waiting else "not in the ESPN box score (scratched, or a name mismatch)"
 
@@ -232,6 +272,7 @@ def breakdown(rows):
              ("      Overs", [r for r in both if not team(r) and is_a(r)]),
              ("      Unders", [r for r in both if not team(r) and not is_a(r)]),
              ("      Moneylines + spreads", [r for r in both if team(r)]),
+             ("      NFL", [r for r in both if r["league"] == "NFL"]),
              ("🔥 Hot only", [r for r in rest if r["type"] == "LEAN"]),
              ("🐋 Big bet only", [r for r in rest if r["type"] == "BIG"]),
              ("🤝 Exchanges agreed", [r for r in rows if r.get("match") == "agree"]),
