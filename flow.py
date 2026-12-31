@@ -30,7 +30,7 @@ LEAN_SHARE = 0.75        # share of taker dollars on one side
 LEAN_MOVE = 0.02         # price must also have moved this far toward that side
 PRICE_RANGE = (0.10, 0.90)   # ignore extreme prices for alerts
 FRESH_MINUTES = 60       # never alert on a big trade older than this
-MAX_ALERTS = 10          # per run, for props and game lines separately
+MAX_ALERTS = 10          # per run, for props and game lines separately. The NFL gets its own
 MAX_HOURS_AHEAD = 12     # only games starting within this many hours
 RUN_SECONDS = 180        # stop loading trades this long after starting; the next run picks up the rest
 GAME_LINE_RANGE = (0.15, 0.85)   # skip spreads and totals priced outside this (far-off alternate lines)
@@ -51,6 +51,9 @@ KALSHI_SERIES = {
     "KXNBAPRA": ("NBA", "Pts+Reb+Ast"),
     "KXNHLGOAL": ("NHL", "Goals"), "KXNHLPTS": ("NHL", "Points"),
     "KXNHLAST": ("NHL", "Assists"), "KXNHLSAVE": ("NHL", "Saves"),
+    "KXNFLPASSYDS": ("NFL", "Pass yards"), "KXNFLPASSTDS": ("NFL", "Pass TDs"),
+    "KXNFLRSHYDS": ("NFL", "Rush yards"), "KXNFLRECYDS": ("NFL", "Rec yards"),
+    "KXNFLREC": ("NFL", "Receptions"), "KXNFLANYTD": ("NFL", "Touchdowns"),
 }
 NOVIG_TYPES = {
     "NBA": {"POINTS": "Points", "REBOUNDS": "Rebounds", "ASSISTS": "Assists",
@@ -59,6 +62,13 @@ NOVIG_TYPES = {
             "POINTS_ASSISTS": "Pts+Ast", "REBOUNDS_ASSISTS": "Reb+Ast"},
     "NHL": {"PLAYER_GOALS": "Goals", "POINTS": "Points", "ASSISTS": "Assists",
             "SHOTS_ON_GOAL": "Shots on goal", "SAVES": "Saves"},
+    "NFL": {"PASSING_YARDS": "Pass yards", "PASSING_TOUCHDOWNS": "Pass TDs",
+            "PASSING_COMPLETIONS": "Completions", "PASSING_ATTEMPTS": "Pass attempts",
+            "INTERCEPTIONS_THROWN": "Interceptions", "RUSHING_YARDS": "Rush yards",
+            "RUSHING_ATTEMPTS": "Rush attempts", "RECEIVING_YARDS": "Rec yards", "RECEPTIONS": "Receptions",
+            "RUSHING_AND_RECEIVING_YARDS": "Rush+Rec yards", "PASSING_AND_RUSHING_YARDS": "Pass+Rush yards",
+            "TOUCHDOWNS": "Touchdowns", "LONGEST_RECEPTION": "Longest reception", "LONGEST_RUSH": "Longest rush",
+            "KICKING_POINTS": "Kicking points", "FIELD_GOALS_MADE": "Field goals"},
 }
 POLY_TYPES = {
     "nba": {"points": "Points", "rebounds": "Rebounds", "assists": "Assists", "threes": "Threes",
@@ -66,12 +76,18 @@ POLY_TYPES = {
     "nhl": {"hockey_player_goals": "Goals", "hockey_player_points": "Points",
             "hockey_player_assists": "Assists", "hockey_player_saves": "Saves",
             "hockey_player_shots_on_goal": "Shots on goal"},
+    "nfl": {"passing_yards": "Pass yards", "passing_touchdowns": "Pass TDs",
+            "passing_completions": "Completions", "passing_attempts": "Pass attempts",
+            "rushing_yards": "Rush yards", "receiving_yards": "Rec yards", "receptions": "Receptions",
+            "anytime_touchdowns": "Touchdowns", "longest_reception": "Longest reception",
+            "longest_rush": "Longest rush"},
 }
 
 # Game lines: our league name -> each exchange's code for it.
 GAME_LEAGUES = {
     "NBA": {"kalshi": "KXNBA", "novig": "NBA", "poly": "nba", "tag": 745},
     "NHL": {"kalshi": "KXNHL", "novig": "NHL", "poly": "nhl", "tag": 899},
+    "NFL": {"kalshi": "KXNFL", "novig": "NFL", "poly": "nfl", "tag": 450},
     "NCAAM": {"kalshi": "KXNCAAMB", "novig": "NCAAB", "poly": "cbb", "tag": 101954},
     "NCAAW": {"kalshi": "KXNCAAWB", "novig": "NCAAWB", "poly": "cwbb", "tag": 102003},
 }
@@ -96,6 +112,15 @@ PRO_TEAMS = {
             "Lightning": "tampa bay", "Maple Leafs": "toronto", "Mammoth": "utah",
             "Canucks": "vancouver", "Golden Knights": "vegas", "Capitals": "washington",
             "Jets": "winnipeg"},
+    "NFL": {"Cardinals": "arizona", "Falcons": "atlanta", "Ravens": "baltimore", "Bills": "buffalo",
+            "Panthers": "carolina", "Bears": "chicago", "Bengals": "cincinnati", "Browns": "cleveland",
+            "Cowboys": "dallas", "Broncos": "denver", "Lions": "detroit", "Packers": "green bay",
+            "Texans": "houston", "Colts": "indianapolis", "Jaguars": "jacksonville", "Chiefs": "kansas city",
+            "Raiders": "las vegas", "Chargers": "los angeles c", "Rams": "los angeles r",
+            "Dolphins": "miami", "Vikings": "minnesota", "Patriots": "new england", "Saints": "new orleans",
+            "Giants": "new york g", "Jets": "new york j", "Eagles": "philadelphia", "Steelers": "pittsburgh",
+            "49ers": "san francisco", "Seahawks": "seattle", "Buccaneers": "tampa bay", "Titans": "tennessee",
+            "Commanders": "washington"},
 }
 
 ROOT = Path(__file__).resolve().parent
@@ -472,11 +497,13 @@ def poly_markets():
                         continue
                     n += 1
                     start = parse_ts(m["gameStartTime"])
+                    # Anytime touchdown is Yes/No, and its "line" is only a display number
+                    line = 0.5 if kind == "anytime_touchdowns" else float(m["line"])
                     out.append({
                         "id": "P:" + m["conditionId"], "ref": m["conditionId"], "exchange": "Polymarket",
                         "kind": "prop", "sides": ["Over", "Under"],
                         "league": league.upper(), "stat": stat,
-                        "player": m["question"].split(":")[0].strip(), "line": float(m["line"]),
+                        "player": m["question"].split(":")[0].strip(), "line": line,
                         "date": datetime.fromtimestamp(start, ET).date().isoformat(),
                         "start": start, "start_est": False, "volume": float(m.get("volume") or 0),
                         "bid": float(m.get("bestBid") or 0), "ask": float(m.get("bestAsk") or 0),
@@ -765,7 +792,8 @@ def find_alerts(rows, sent):
                             "key": f"{r['id']}|big|{b['ts']}|{b['side']}"})
     out = [a for a in out if a["key"] not in sent]
     out.sort(key=lambda a: -a["dollars"])
-    return [a for kind in LIMITS for a in [x for x in out if x["kind"] == kind][:MAX_ALERTS]]
+    return [a for nfl in (False, True) for kind in LIMITS
+            for a in [x for x in out if x["kind"] == kind and (x["league"] == "NFL") == nfl][:MAX_ALERTS]]
 
 
 def bet_label(a):
