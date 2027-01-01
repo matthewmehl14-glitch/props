@@ -27,6 +27,8 @@ LIMITS = {
     "game": {"big": 5000, "lean": 10000, "agree": 500, "min": 500},
 }
 LEAN_SHARE = 0.75        # share of taker dollars on one side
+AGREE_SHARE = 0.60       # an exchange leans when this much of its money is on one side
+NEAR_PRICE = 0.07        # lines priced this close are treated as the same bet when comparing exchanges
 LEAN_MOVE = 0.02         # price must also have moved this far toward that side
 PRICE_RANGE = (0.10, 0.90)   # ignore extreme prices for alerts
 FRESH_MINUTES = 60       # never alert on a big trade older than this
@@ -667,6 +669,42 @@ def mark_main_lines(markets, rows):
         r["main"] = r["id"] in main
 
 
+def label_agreement(rows, links):
+    """Does any other exchange lean the same way on this bet, and none the other way?
+
+    Lines that are nearly the same bet are compared too, so an over at 221.5 and an under at 222.5 count as
+    opposite, not as two separate agreements. "Nearly the same" means the prices are within NEAR_PRICE: one
+    point on a total is, but 1.5 and 2.5 threes are not. An exchange only counts as leaning when it has
+    enough money and at least AGREE_SHARE of it is on one side.
+    """
+    bets = defaultdict(list)
+    for r in rows:
+        (*bet, line), flip = links[r["id"]]      # flip: this exchange lists the teams in the other order
+        over, under = (r["under"], r["over"]) if flip else (r["over"], r["under"])
+        bets[tuple(bet)].append((r, line, 1 - r["now"] if flip else r["now"], over, under))
+
+    def leans(over, under, kind):
+        total = over + under
+        if total < LIMITS[kind]["agree"] or max(over, under) < AGREE_SHARE * total:
+            return None
+        return "over" if over > under else "under"
+
+    for group in bets.values():
+        for r, line, price, over, under in group:
+            r["match"], mine = None, leans(over, under, r["kind"])
+            if not mine:
+                continue
+            others = defaultdict(lambda: [0, 0])
+            for o, o_line, o_price, o_over, o_under in group:
+                near = o_line == line or round(abs(o_price - price), 4) <= NEAR_PRICE
+                if o["exchange"] != r["exchange"] and near:
+                    others[o["exchange"]][0] += o_over
+                    others[o["exchange"]][1] += o_under
+            found = {leans(*money, r["kind"]) for money in others.values()} - {None}
+            if found:
+                r["match"] = "agree" if found == {mine} else "split"
+
+
 def worth_loading(m, old):
     """Skip far-off alternate lines, unless they were already being followed."""
     if m["kind"] == "prop" or m["stat"] == "Moneyline" or m["id"] in old:
@@ -760,17 +798,7 @@ def build_rows(markets, state, basis, errors, deadline):
         if r["lean"]:
             r["hot_ts"] = state["hot"].setdefault(f"{r['id']}|{r['lean']}", r["last_ts"] if first_run else int(now))
 
-    # The same bet on two or more exchanges, leaning the same way.
-    groups = defaultdict(list)
-    for r in rows:
-        r["match"] = None
-        if r["over"] + r["under"] >= LIMITS[r["kind"]]["agree"]:
-            groups[links[r["id"]][0]].append(r)
-    for g in groups.values():
-        tops = {(r["over"] >= r["under"]) != links[r["id"]][1] for r in g}
-        if len({r["exchange"] for r in g}) >= 2:
-            for r in g:
-                r["match"] = "agree" if len(tops) == 1 else "split"
+    label_agreement(rows, links)
     rows.sort(key=lambda r: (r["lean"] is None, -(r["over"] + r["under"])))
     return rows
 
@@ -902,6 +930,11 @@ def send_discord(alerts):
             chunk += line + "\n\n"
 
 
+def logged_label(match):
+    """Marked v2 in the logs, so results under the fixed rule aren't mixed with the old labels."""
+    return f"{match}-v2" if match else ""
+
+
 def update_log(alerts, rows):
     """Append new alerts, and refresh the pregame price on open ones so CLV can be measured."""
     log = []
@@ -915,7 +948,7 @@ def update_log(alerts, rows):
                     "side": a["side"] if a["kind"] == "prop" else a["sides"][a["side"] == "under"],
                     "line": a["line"], "price": round(a["price"], 4), "dollars": round(a["dollars"], 2),
                     "start": datetime.fromtimestamp(a["start"], timezone.utc).isoformat() if a["start"] else "",
-                    "key": a["key"], "match": a["match"] or "", "main": a["main"]})
+                    "key": a["key"], "match": logged_label(a["match"]), "main": a["main"]})
     live = {r["id"]: r for r in rows}
     for e in log:
         r = live.get(e["key"].split("|")[0])
@@ -955,7 +988,7 @@ def track_site(rows):
             "league": r["league"], "player": r["player"], "stat": r["stat"],
             "side": side if r["kind"] == "prop" else r["sides"][side == "under"], "line": r["line"],
             "price": price, "dollars": r[side]})
-        e.update({"start": datetime.fromtimestamp(r["start"], timezone.utc).isoformat(), "match": r["match"] or "",
+        e.update({"start": datetime.fromtimestamp(r["start"], timezone.utc).isoformat(), "match": logged_label(r["match"]),
                   "main": r["main"], "last_seen": now, "last_price": price})
         r["both_ts"], r["both_price"] = int(parse_ts(e["alert_time"])), float(e["price"])
     if log:
