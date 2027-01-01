@@ -283,7 +283,7 @@ def breakdown(rows):
              ("      NFL", [r for r in both if r["league"] == "NFL"]),
              ("🔥 Hot only", [r for r in rest if r["type"] == "LEAN"]),
              ("🐋 Big bet only", [r for r in rest if r["type"] == "BIG"]),
-             ("🤝 Exchanges agreed", [r for r in rows if r.get("match") == "agree"]),
+             ("🤝 Exchanges agreed", [r for r in rows if r.get("match") == "agree-v2"]),
              ("Player props", [r for r in rows if not is_game(r)]),
              ("Game lines", [r for r in rows if is_game(r)])]
     out = [f"{name}: {summary(part)}" for name, part in parts if part]
@@ -310,7 +310,9 @@ def site_lines(rows):
     parts = [("Moneylines + spreads", [r for r in rows if r["stat"] in ("Moneyline", "Spread")]),
              ("Player props, main lines", props(True)), ("Player props, alternate lines", props(False)),
              ("Game totals", [r for r in rows if r["stat"] == "Total"]),
-             ("NFL", [r for r in rows if r["league"] == "NFL"])]
+             ("NFL", [r for r in rows if r["league"] == "NFL"]),
+             ("🤝 Exchanges agreed", [r for r in rows if r["match"] == "agree-v2"]),
+             ("↔️ Exchanges opposite", [r for r in rows if r["match"] == "split-v2"])]
     out = [f"{name}: {summary(part)}" for name, part in parts if part]
     late = [x for x in map(late_price, rows) if x]
     if late:
