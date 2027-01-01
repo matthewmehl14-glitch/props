@@ -23,7 +23,7 @@ jobs:
           [ -f grades.csv ] || exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add grades.csv
+          git add *grades.csv
           git diff --cached --quiet && exit 0
           git commit -m "Update grades"
           # The tracker may push at the same moment, so try a few times.
