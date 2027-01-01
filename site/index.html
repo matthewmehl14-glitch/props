@@ -103,7 +103,7 @@ select.on{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
 <div class="ms" id="stat"><button type="button" aria-expanded="false" aria-controls="stat-menu"></button><div class="menu" id="stat-menu" role="group" aria-label="Stats" hidden></div></div>
 <select id="lines" aria-label="Lines"><option value="">All lines</option><option value="main">Main lines only</option></select>
 <div class="ms" id="show"><button type="button" aria-expanded="false" aria-controls="show-menu"></button><div class="menu" id="show-menu" role="group" aria-label="Activity" hidden></div></div>
-<div class="odds" id="odds" role="group" aria-label="Odds range"><span>Odds</span><input id="omin" placeholder="-200" aria-label="Minimum odds" autocomplete="off" autocapitalize="off" maxlength="6"><span>to</span><input id="omax" placeholder="+150" aria-label="Maximum odds" autocomplete="off" autocapitalize="off" maxlength="6"><button type="button" id="oclear" aria-label="Clear odds range" hidden>✕</button></div>
+<div class="odds" id="odds" role="group" aria-label="Odds range"><span>Odds</span><input id="omin" placeholder="+150" aria-label="Longest odds" autocomplete="off" autocapitalize="off" maxlength="6"><span>to</span><input id="omax" placeholder="-200" aria-label="Shortest odds" autocomplete="off" autocapitalize="off" maxlength="6"><button type="button" id="oclear" aria-label="Clear odds range" hidden>✕</button></div>
 <input id="q" type="search" placeholder="Search" aria-label="Search player or team">
 </div><div id="ohint" aria-live="polite" hidden></div><div id="list"></div>
 <p class="dim">Dollars are what takers risked before game start. 🔥 Hot means 75% or more on one side, a price that moved 2¢ or more that way, and at least <span id="min"></span> bet. The main line is the one priced closest to 50¢ on each exchange. A taker can be a hedger or market maker, so treat this as a signal to check, not a bet.</p>
@@ -190,10 +190,10 @@ function oddsRange(){
  $('odds').classList.toggle('on',ends.length>0);$('oclear').hidden=!a&&!b;
  let lo=0,hi=1;const slack=x=>x.us?.001:.005;                     // match what the card shows after rounding
  if(ends.length===2){const [x,y]=ends.sort((m,n)=>m.p-n.p);lo=x.p-slack(x);hi=y.p+slack(y)}
- else if(ends.length){const e=ends[0],floor=(e===a)!==e.us;        // lowest American odds means the highest price
-  if(floor)lo=e.p-slack(e);else hi=e.p+slack(e)}
+ else if(ends.length){const e=ends[0];                              // first box: longest odds allowed. Second: shortest
+  if(e===a)lo=e.p-slack(e);else hi=e.p+slack(e)}
  const h=$('ohint'),show=p=>`${am(p)} (${cents(p)})`;h.hidden=!ends.length&&!bad;h.classList.toggle('bad',bad);
- h.textContent=bad?'Type odds like -200 or +150, or cents like 40.':ends.length===2?`Odds from ${show(ends[1].p)} to ${show(ends[0].p)}, on the side with the money`
+ h.textContent=bad?'Type odds like +150 or -200, or cents like 40.':ends.length===2?`Odds from ${show(ends[0].p)} to ${show(ends[1].p)}, on the side with the money`
   :ends.length?`Odds ${lo?'of '+show(ends[0].p)+' or shorter':'of '+show(ends[0].p)+' or longer'}, on the side with the money`:'';
  return ends.length?r=>{const side=r.lean||(r.over>=r.under?'over':'under'),p=side==='over'?r.now:1-r.now;return p>=lo&&p<=hi}:()=>true}
 
