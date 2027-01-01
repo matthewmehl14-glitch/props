@@ -159,6 +159,7 @@ function card(r){
  const ini=r.player.replace(/\s+(Jr\.?|Sr\.?|II|III|IV)$/,'').split(/\s+/).map(w=>w[0]).filter((c,i,a)=>!i||i===a.length-1).join('');
  let h=0;for(const c of r.player)h=(h*31+c.charCodeAt(0))%360;
  const notes=r.big.slice(-3).reverse().map(x=>`🐋 ${usd(x.dollars)} on ${esc(sideName(r,x.side))} at ${cents(x.price)} (${am(x.price)}), ${when(x.ts,{weekday:'short',...clock})}`);
+ if(r.both_ts)notes.unshift(`🔥🐋 Hot + big since ${when(r.both_ts,{weekday:'short',...clock})} at ${cents(r.both_price)}, now ${cents(r.lean==='over'?r.now:1-r.now)}`);
  if(r.match==='split')notes.push('Exchanges lean opposite ways');
  return `<article class="card ${r.lean||''} ${fresh.has(r.id)?'fresh':''}">${b?`<div class="badge ${b[0]}">${b[1]}</div>`:''}
  <div class="top"><div class="av" aria-hidden="true" style="background:linear-gradient(145deg,hsl(${h} 60% 42%),hsl(${(h+40)%360} 65% 24%))">${game?(ICON[r.league]||'🏀'):esc(ini)+`<span>${ICON[r.league]||'🏀'}</span>`}</div>
