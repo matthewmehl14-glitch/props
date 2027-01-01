@@ -127,6 +127,9 @@ ROOT = Path(__file__).resolve().parent
 STATE_FILE = ROOT / "state" / "state.json"
 DATA_FILE = ROOT / "site" / "data.json"
 LOG_FILE = ROOT / "alerts_log.csv"
+SITE_FILE = ROOT / "site_log.csv"
+SITE_FIELDS = ["key", "alert_time", "type", "exchange", "league", "player", "stat", "side", "line", "price",
+               "dollars", "start", "match", "main", "last_seen", "last_price"]
 LOG_FIELDS = ["alert_time", "type", "exchange", "league", "player", "stat", "side", "line",
               "price", "dollars", "start", "latest_price", "latest_time", "clv_cents", "key", "match", "main"]
 ET = ZoneInfo("America/New_York")
@@ -928,6 +931,41 @@ def update_log(alerts, rows):
     return log
 
 
+
+def track_site(rows):
+    """Record every card the website shows under Hot + Big bets, whether or not it was ever alerted.
+
+    Each card is saved once, with the price when it first showed up. While it stays on the page, the last
+    time seen and the price then are kept too, so a late look can be graded as well as an early one.
+    """
+    log = {}
+    if SITE_FILE.exists():
+        with SITE_FILE.open(newline="", encoding="utf-8") as f:
+            log = {r["key"]: r for r in csv.DictReader(f)}
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    shown = 0
+    for r in rows:
+        side = r["lean"]
+        if not side or not r["start"] or not any(b["side"] == side for b in r["big"]):
+            continue                            # same test as the page: hot, with a big bet on the hot side
+        shown += 1
+        price = round(r["now"] if side == "over" else 1 - r["now"], 4)
+        e = log.setdefault(f"{r['id']}|site|{side}", {
+            "key": f"{r['id']}|site|{side}", "alert_time": now, "type": "SITE", "exchange": r["exchange"],
+            "league": r["league"], "player": r["player"], "stat": r["stat"],
+            "side": side if r["kind"] == "prop" else r["sides"][side == "under"], "line": r["line"],
+            "price": price, "dollars": r[side]})
+        e.update({"start": datetime.fromtimestamp(r["start"], timezone.utc).isoformat(), "match": r["match"] or "",
+                  "main": r["main"], "last_seen": now, "last_price": price})
+        r["both_ts"], r["both_price"] = int(parse_ts(e["alert_time"])), float(e["price"])
+    if log:
+        with SITE_FILE.open("w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, SITE_FIELDS)
+            w.writeheader()
+            w.writerows(log.values())
+    return shown
+
+
 # ---------------- main ----------------
 def main():
     began = time.time()
@@ -972,6 +1010,7 @@ def main():
         send_discord(both)                   # only hot + big bets go to Discord
         sent.update({a["key"]: time.time() for a in alerts})
         state["sent"] = sent
+        print(f"  {track_site(rows)} hot + big cards on the website")
         print(f"  {len(alerts)} new alerts logged, {len(both)} hot + big sent to Discord")
 
     DATA_FILE.parent.mkdir(exist_ok=True)
