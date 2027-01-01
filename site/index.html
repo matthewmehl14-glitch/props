@@ -45,6 +45,11 @@ select{appearance:none;-webkit-appearance:none;padding-right:34px;cursor:pointer
 select.kind{font-weight:700;border-color:#3fb6c9;background-color:#10333f}
 select.on{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
 .ms{position:relative}
+.odds{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 6px 0 14px;background:#162133;border:1px solid var(--line);border-radius:10px}
+.odds span{color:var(--dim)}.odds input{width:68px;min-height:34px;padding:4px 8px;border-radius:7px;background:#0e1826;text-align:center}
+.odds.on{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}.odds input.bad{border-color:var(--down)}
+.odds button{font:inherit;color:var(--dim);background:none;border:0;min-width:36px;min-height:36px;cursor:pointer}
+#ohint{margin:-14px 0 20px;color:var(--dim);font-size:.88rem}#ohint.bad{color:var(--down)}
 .ms>button{font:inherit;color:var(--text);background:#162133;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 34px 8px 14px;cursor:pointer;width:100%;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 .ms>button:after{content:"";position:absolute;right:14px;top:18px;border:5px solid transparent;border-top-color:var(--dim)}
 .ms.on>button{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
@@ -84,7 +89,7 @@ select.on{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
 .note{margin:12px -16px -14px;padding:8px 16px;border-top:1px solid var(--line);background:#0e1826b3;border-radius:0 0 13px 13px;font-size:.92rem}
 .empty{text-align:center;padding:48px 16px;border:1px dashed var(--line);border-radius:14px}
 @keyframes pulse{50%{opacity:.3}}@keyframes flash{0%{box-shadow:0 0 0 2px var(--o2),0 0 40px #4fe0e8aa}}
-@media(max-width:520px){h1{font-size:1.6rem}.filters>select,.filters>.ms{flex:1 1 calc(50% - 5px);min-width:0}.ms>button{max-width:none}.filters>input{flex-basis:100%}
+@media(max-width:520px){h1{font-size:1.6rem}.filters>select,.filters>.ms{flex:1 1 calc(50% - 5px);min-width:0}.ms>button{max-width:none}.filters>input,.filters>.odds{flex-basis:100%}.odds input{flex:1;min-width:0}
 .av{width:46px;height:46px;font-size:1rem}.price{font-size:.92rem;padding:4px 8px}.top{gap:10px}.mv{font-size:.8rem}.team{max-width:110px;font-size:.92rem}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><main>
@@ -98,14 +103,15 @@ select.on{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
 <div class="ms" id="stat"><button type="button" aria-expanded="false" aria-controls="stat-menu"></button><div class="menu" id="stat-menu" role="group" aria-label="Stats" hidden></div></div>
 <select id="lines" aria-label="Lines"><option value="">All lines</option><option value="main">Main lines only</option></select>
 <div class="ms" id="show"><button type="button" aria-expanded="false" aria-controls="show-menu"></button><div class="menu" id="show-menu" role="group" aria-label="Activity" hidden></div></div>
+<div class="odds" id="odds" role="group" aria-label="Odds range"><span>Odds</span><input id="omin" placeholder="-200" aria-label="Minimum odds" autocomplete="off" autocapitalize="off" maxlength="6"><span>to</span><input id="omax" placeholder="+150" aria-label="Maximum odds" autocomplete="off" autocapitalize="off" maxlength="6"><button type="button" id="oclear" aria-label="Clear odds range" hidden>✕</button></div>
 <input id="q" type="search" placeholder="Search" aria-label="Search player or team">
-</div><div id="list"></div>
+</div><div id="ohint" aria-live="polite" hidden></div><div id="list"></div>
 <p class="dim">Dollars are what takers risked before game start. 🔥 Hot means 75% or more on one side, a price that moved 2¢ or more that way, and at least <span id="min"></span> bet. The main line is the one priced closest to 50¢ on each exchange. A taker can be a hedger or market maker, so treat this as a signal to check, not a bet.</p>
 </section>
 <aside id="feed" aria-label="Live hot and big plays"><header><h2>Live hot + big plays</h2><div class="dim">Newest first, from every league</div><select id="ftype" aria-label="Live plays shown"><option value="">All hot + big</option><option value="team">Moneylines + spreads</option><option value="main">Main lines only</option></select></header><div id="trades"></div></aside>
 </main><script>
 const POLL=60000,FRESH_MIN=45;            // check for new data every minute; "Live" means under 45 minutes old
-const $=id=>document.getElementById(id),IDS=['kind','q','lines','ftype'];
+const $=id=>document.getElementById(id),IDS=['kind','q','lines','ftype','omin','omax'];
 const LEAGUES={prop:['NBA','NHL','NFL'],game:['NBA','NHL','NFL','NCAAM','NCAAW']},ICON={NHL:'🏒',NFL:'🏈'},LNAME={NFL:'🏈 NFL',NBA:'🏀 NBA',NHL:'🏒 NHL',NCAAM:"🏀 NCAA Men's",NCAAW:"🏀 NCAA Women's"};
 const kindOf=r=>r.kind||'prop',sideName=(r,s)=>r.kind==='game'?r.sides[s==='over'?0:1]:cap(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -115,7 +121,7 @@ const when=(t,o)=>new Date(t*1000).toLocaleString('en-US',o),clock={hour:'numeri
 let D=null,totals={},fresh=new Set(),shown='',failed=false,busy=false,saved={};
 try{saved=JSON.parse(localStorage.getItem('propflow')||'{}')}catch(e){}
 if(saved.kind)$('kind').value=saved.kind;
-for(const id of ['q','lines','ftype'])if(saved[id])$(id).value=saved[id];
+for(const id of ['q','lines','ftype','omin','omax'])if(saved[id])$(id).value=saved[id];
 if($('ftype').selectedIndex<0)$('ftype').value='';                                   // a choice from an older version
 
 // Dropdowns that take several choices. Nothing ticked means everything is shown.
@@ -172,15 +178,34 @@ function card(r){
  ${split('Money %',op,`${esc(sideName(r,'over'))} · ${usd(r.over)}`,`${esc(sideName(r,'under'))} · ${usd(r.under)}`)}
  ${notes.length?`<div class="note">${notes.map(n=>`<div>${n}</div>`).join('')}</div>`:''}</article>`}
 
+// Odds range: 100 or more is American odds, 1 to 99 is cents. The two boxes can be filled in either order.
+function readOdds(id){
+ const t=$(id).value.trim().replace('−','-').replace(/[¢c\s]/g,'');if(!t)return null;
+ const v=/^[+-]?\d+(\.\d+)?$/.test(t)?Number(t):NaN,a=Math.abs(v);
+ if(a>=100)return{p:v<0?a/(a+100):100/(a+100),us:true};
+ return v>=1&&v<100&&t[0]!=='+'?{p:v/100,us:false}:{bad:true}}
+function oddsRange(){
+ const a=readOdds('omin'),b=readOdds('omax'),bad=!!((a&&a.bad)||(b&&b.bad)),ends=[a,b].filter(x=>x&&!x.bad);
+ $('omin').classList.toggle('bad',!!(a&&a.bad));$('omax').classList.toggle('bad',!!(b&&b.bad));
+ $('odds').classList.toggle('on',ends.length>0);$('oclear').hidden=!a&&!b;
+ let lo=0,hi=1;const slack=x=>x.us?.001:.005;                     // match what the card shows after rounding
+ if(ends.length===2){const [x,y]=ends.sort((m,n)=>m.p-n.p);lo=x.p-slack(x);hi=y.p+slack(y)}
+ else if(ends.length){const e=ends[0],floor=(e===a)!==e.us;        // lowest American odds means the highest price
+  if(floor)lo=e.p-slack(e);else hi=e.p+slack(e)}
+ const h=$('ohint'),show=p=>`${am(p)} (${cents(p)})`;h.hidden=!ends.length&&!bad;h.classList.toggle('bad',bad);
+ h.textContent=bad?'Type odds like -200 or +150, or cents like 40.':ends.length===2?`Odds from ${show(ends[1].p)} to ${show(ends[0].p)}, on the side with the money`
+  :ends.length?`Odds ${lo?'of '+show(ends[0].p)+' or shorter':'of '+show(ends[0].p)+' or longer'}, on the side with the money`:'';
+ return ends.length?r=>{const side=r.lean||(r.over>=r.under?'over':'under'),p=side==='over'?r.now:1-r.now;return p>=lo&&p<=hi}:()=>true}
+
 function draw(force){
  if(!D)return;
- const K=$('kind').value,M=$('lines').value,Q=$('q').value.trim().toLowerCase(),W=[...PICK.show],ok=(id,v)=>!PICK[id].size||PICK[id].has(v);
+ const inOdds=oddsRange(),K=$('kind').value,M=$('lines').value,Q=$('q').value.trim().toLowerCase(),W=[...PICK.show],ok=(id,v)=>!PICK[id].size||PICK[id].has(v);
  $('lines').classList.toggle('on',!!M);
  // Hot and big together means big bets on the hot side, not against it
  const both=mode==='all'&&PICK.show.has('lean')&&PICK.show.has('big');
  const is=(r,w)=>w==='lean'?!!r.lean:w==='big'?(both?r.big.some(b=>b.side===r.lean):r.big.length>0):r.match==='agree';
  const open=D.rows.filter(r=>kindOf(r)===K&&(!r.start||r.start*1000>Date.now()));
- const rows=open.filter(r=>ok('league',r.league)&&ok('ex',r.exchange)&&ok('stat',r.stat)&&(!M||r.main!==false)&&(!Q||r.player.toLowerCase().includes(Q))
+ const rows=open.filter(r=>inOdds(r)&&ok('league',r.league)&&ok('ex',r.exchange)&&ok('stat',r.stat)&&(!M||r.main!==false)&&(!Q||r.player.toLowerCase().includes(Q))
   &&(!W.length||(mode==='all'?W.every(w=>is(r,w)):W.some(w=>is(r,w)))));
  const key=rows.map(r=>r.id).join();if(!force&&key===shown)return;shown=key;
  $('count').hidden=false;$('count').textContent=`${rows.length} ${rows.length===open.length?'':`of ${open.length} `}active ${K==='game'?'line':'prop'}${open.length===1?'':'s'}`;
@@ -228,6 +253,7 @@ async function load(){
 
 function changed(){draw(true);feed();
  try{localStorage.setItem('propflow',JSON.stringify({...Object.fromEntries(IDS.map(i=>[i,$(i).value])),...Object.fromEntries(Object.keys(MS).map(i=>[i,[...PICK[i]]])),mode}))}catch(e){}}
+$('oclear').addEventListener('click',()=>{$('omin').value=$('omax').value='';changed();$('omin').focus()});
 for(const id of IDS)$(id).addEventListener('input',()=>{if(id==='kind'){PICK.stat.clear();leagues();if(D)stats()}changed()});
 load();setInterval(load,POLL);setInterval(()=>{status();draw();feed()},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
