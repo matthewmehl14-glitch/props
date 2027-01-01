@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Grade the alerts in alerts_log.csv. Run it as often as you like.
+"""Grade the website's hot + big cards (site_log.csv) and the alerts (alerts_log.csv). Run it any time.
 
-Each alert is graded once and saved in grades.csv, so every run adds to the same daily totals.
+Each play is graded once and saved (site_grades.csv, grades.csv), so every run adds to the same totals.
 Results come from the exchange the alert was on. If the exchange no longer lists the market,
 the final ESPN score or box score is used instead.
 """
@@ -18,8 +18,11 @@ HOURS_AFTER_START = 2   # don't look for a result sooner than this
 
 ROOT = Path(__file__).resolve().parent
 LOG_FILE, GRADES_FILE = ROOT / "alerts_log.csv", ROOT / "grades.csv"
+SITE_FILE, SITE_GRADES_FILE = ROOT / "site_log.csv", ROOT / "site_grades.csv"
 FIELDS = ["key", "game_date", "alert_time", "type", "exchange", "league", "player", "stat", "side", "line",
           "price", "match", "result", "units", "clv_cents", "source", "graded_at"]
+SITE_FIELDS = [f for f in FIELDS if f != "clv_cents"] + ["main", "start", "last_seen", "last_price"]
+LATE_MINUTES = 45       # "still showing before the game" means it was on the page this close to the start
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/"
 ESPN_LEAGUES = {"NBA": "basketball/nba", "NHL": "hockey/nhl", "NFL": "football/nfl",
                 "NCAAM": "basketball/mens-college-basketball", "NCAAW": "basketball/womens-college-basketball"}
@@ -219,15 +222,20 @@ def espn_result(row):
     return None, "" if waiting else "not in the ESPN box score (scratched, or a name mismatch)"
 
 
+_paid = {}
+
+
 def grade(row):
     """Returns (result, units, source, note)."""
     reader = {"Kalshi": kalshi_result, "Novig": novig_result, "Polymarket": poly_result}[row["exchange"]]
-    source, note = row["exchange"], ""
-    try:
-        paid = reader(row)
-    except Missing:
-        source = "ESPN"
-        paid, note = espn_result(row)
+    same = (row["key"].split("|")[0], is_a(row))     # the alert log and website log share many markets
+    if same not in _paid:
+        try:
+            _paid[same] = reader(row), row["exchange"], ""
+        except Missing:
+            paid, note = espn_result(row)
+            _paid[same] = paid, "ESPN", note
+    paid, source, note = _paid[same]
     if paid is None:
         return None, None, source, note
     if paid in ("PUSH", "VOID"):
@@ -286,12 +294,52 @@ def breakdown(rows):
     return out
 
 
+def late_price(row):
+    """The same play, priced at the last check before the game. None if it had already left the page."""
+    last, seen = float(row["last_price"] or 0), datetime.fromisoformat(row["last_seen"])
+    if not 0 < last < 1 or (start_of(row) - seen).total_seconds() > LATE_MINUTES * 60:
+        return None
+    if row["result"] in ("PUSH", "VOID"):
+        return {**row, "alert_time": row["last_seen"]}
+    paid = (float(row["units"]) + 1) * float(row["price"])
+    return {**row, "units": paid / last - 1, "alert_time": row["last_seen"]}
+
+
+def site_lines(rows):
+    props = lambda main: [r for r in rows if r["stat"] not in GAME_STATS and (r["main"] == "True") == main]
+    parts = [("Moneylines + spreads", [r for r in rows if r["stat"] in ("Moneyline", "Spread")]),
+             ("Player props, main lines", props(True)), ("Player props, alternate lines", props(False)),
+             ("Game totals", [r for r in rows if r["stat"] == "Total"]),
+             ("NFL", [r for r in rows if r["league"] == "NFL"])]
+    out = [f"{name}: {summary(part)}" for name, part in parts if part]
+    late = [x for x in map(late_price, rows) if x]
+    if late:
+        out.append(f"Still showing just before the game, at that price: {summary(late)}")
+    return out
+
+
+def site_report(grades, new, pending):
+    days = defaultdict(list)
+    for g in grades:
+        days[g["game_date"]].append(g)
+    out = [f"**🌐 Website hot + big** · {len(new)} newly graded"]
+    for day in sorted({g["game_date"] for g in new})[-3:] or sorted(days)[-1:]:
+        out += ["", f"**{datetime.fromisoformat(day).strftime('%a %b %-d')}: {summary(days[day])}**",
+                *site_lines(days[day])]
+        waiting = len({play_id(p) for p in pending if p["game_date"] == day})
+        if waiting:
+            out.append(f"Still waiting on {waiting} plays")
+    if grades:
+        out += ["", f"**All time: {summary(grades)}**", *site_lines(grades)]
+    return "\n".join(out + ["", ""])
+
+
 def build_report(grades, new, pending, notes):
     days = defaultdict(list)
     for g in grades:
         days[g["game_date"]].append(g)
     show = sorted({g["game_date"] for g in new})[-3:] or sorted(days)[-1:]
-    out = [f"**📋 Prop Money Flow grades** · {len(new)} newly graded"]
+    out = [f"**📋 Discord and logged alerts** · {len(new)} newly graded"]
     for day in show:
         label = datetime.fromisoformat(day).strftime("%a %b %-d")
         waiting = len({play_id(p) for p in pending if p["game_date"] == day})
@@ -324,10 +372,11 @@ def send_discord(text):
             chunk += line + "\n"
 
 
-def main():
-    grades = read_csv(GRADES_FILE)
+def grade_file(log_file, grades_file, fields):
+    """Grade whatever is new in one log. Returns (all grades, new, pending, notes, errors)."""
+    grades = read_csv(grades_file)
     done, new, pending, notes, errors = {g["key"] for g in grades}, [], [], [], 0
-    for row in read_csv(LOG_FILE):
+    for row in read_csv(log_file):
         start = start_of(row)
         if row["key"] in done or not start:
             continue
@@ -346,15 +395,23 @@ def main():
                 notes.append(f"{row['player']} {row['side']} {row['stat']}: {note}")
             continue
         done.add(row["key"])
-        new.append({**{f: row.get(f, "") for f in FIELDS}, "result": result, "units": units, "source": source,
+        new.append({**{f: row.get(f, "") for f in fields}, "result": result, "units": units, "source": source,
                     "graded_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
     grades += new
     if new:
-        with GRADES_FILE.open("w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, FIELDS, extrasaction="ignore")
+        with grades_file.open("w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fields, extrasaction="ignore")
             w.writeheader()
             w.writerows(grades)
-    text = build_report(grades, new, pending, sorted(set(notes)))
+    return grades, new, pending, notes, errors
+
+
+def main():
+    site, site_new, site_pending, site_notes, site_errors = grade_file(SITE_FILE, SITE_GRADES_FILE, SITE_FIELDS)
+    grades, new, pending, notes, errors = grade_file(LOG_FILE, GRADES_FILE, FIELDS)
+    notes, errors = notes + site_notes, errors + site_errors
+    text = site_report(site, site_new, site_pending) if site or site_pending else ""
+    text += build_report(grades, new, pending, sorted(set(notes)))
     if errors:
         text += f"\n⚠️ {errors} lookups failed. Run the grader again to retry them."
     print(text)
