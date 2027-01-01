@@ -102,7 +102,7 @@ select.on{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
 </div><div id="list"></div>
 <p class="dim">Dollars are what takers risked before game start. 🔥 Hot means 75% or more on one side, a price that moved 2¢ or more that way, and at least <span id="min"></span> bet. The main line is the one priced closest to 50¢ on each exchange. A taker can be a hedger or market maker, so treat this as a signal to check, not a bet.</p>
 </section>
-<aside id="feed" aria-label="Live hot plays and big bets exchanges agree on"><header><h2>Live plays, exchanges agree</h2><div class="dim">Main lines, newest first</div><select id="ftype" aria-label="Live plays shown"><option value="">🔥 Hot + 🐋 big bets</option><option value="hot">🔥 Hot only</option><option value="big">🐋 Big bets only</option></select></header><div id="trades"></div></aside>
+<aside id="feed" aria-label="Live hot and big plays"><header><h2>Live hot + big plays</h2><div class="dim">Newest first, from every league</div><select id="ftype" aria-label="Live plays shown"><option value="">All hot + big</option><option value="team">Moneylines + spreads</option><option value="main">Main lines only</option></select></header><div id="trades"></div></aside>
 </main><script>
 const POLL=60000,FRESH_MIN=45;            // check for new data every minute; "Live" means under 45 minutes old
 const $=id=>document.getElementById(id),IDS=['kind','q','lines','ftype'];
@@ -116,6 +116,7 @@ let D=null,totals={},fresh=new Set(),shown='',failed=false,busy=false,saved={};
 try{saved=JSON.parse(localStorage.getItem('propflow')||'{}')}catch(e){}
 if(saved.kind)$('kind').value=saved.kind;
 for(const id of ['q','lines','ftype'])if(saved[id])$(id).value=saved[id];
+if($('ftype').selectedIndex<0)$('ftype').value='';                                   // a choice from an older version
 
 // Dropdowns that take several choices. Nothing ticked means everything is shown.
 const MS={league:'All leagues',ex:'All exchanges',stat:'All stats',show:'All activity'},PICK={},OPTS={};
@@ -188,25 +189,21 @@ function draw(force){
 let known=null,feedKey='';
 function feed(){
  if(!D)return;
- const items=[],F=$('ftype').value;
- for(const r of D.rows){
-  if(r.match!=='agree'||r.main===false||(r.start&&r.start*1000<Date.now()))continue;
-  const side=r.over>=r.under?'over':'under';           // the side the exchanges agree on
-  const bigs=r.big.filter(b=>b.side===side);
-  if(r.lean===side&&r.hot_ts)items.push({r,hot:true,n:bigs.length,k:r.id+'hot'+side,b:{ts:r.hot_ts,side,price:side==='over'?r.now:1-r.now,dollars:r[side]}});
-  for(const b of bigs)items.push({r,b,k:r.id+b.ts+b.side+b.dollars})}
- items.sort((x,y)=>y.b.ts-x.b.ts);
- const top=items.filter(x=>!F||(F==='hot')===!!x.hot).slice(0,100),today=new Date().toDateString(),key=F+today+top.map(x=>x.k+(x.hot?x.b.dollars+x.b.price+x.n:'')).join();
+ const F=$('ftype').value,all=D.rows.filter(r=>r.both_ts&&!(r.start&&r.start*1000<Date.now())).sort((x,y)=>y.both_ts-x.both_ts);
+ const top=all.filter(r=>!F||(F==='main'?r.main!==false:r.stat==='Moneyline'||r.stat==='Spread')).slice(0,150);
+ const today=new Date().toDateString(),key=F+today+D.updated+top.map(r=>r.id).join();
  if(key===feedKey)return;feedKey=key;
- $('trades').innerHTML=top.map(({r,b,k,hot,n})=>{
-  const game=kindOf(r)==='game',old=new Date(b.ts*1000).toDateString()!==today,name=esc(sideName(r,b.side));
-  const pick=game?(r.stat==='Total'?`${name} ${r.line}`:r.stat==='Moneyline'?`${name} moneyline`:name):`${name} ${r.line} ${esc(r.stat)}`;
-  return `<div class="tr ${hot?'hot':''} ${known&&!known.has(k)?'new':''}"><div class="l"><time>${when(b.ts,old?{weekday:'short',...clock}:clock)}</time><span class="tag">${hot?'🔥 HOT':'🐋 BIG BET'}</span><span class="amt">${usd(b.dollars)}</span></div>
-  <div><b>${esc(r.player)}</b></div><div class="l"><span class="pick ${b.side}">${pick}</span><span>${cents(b.price)} (${am(b.price)})</span></div>
-  ${hot?`<div class="why">${Math.round(100*r[b.side]/(r.over+r.under))}% of the money${n?`, ${n} big bet${n>1?'s':''}`:''}</div>`:''}
-  <div class="dim">${LNAME[r.league].slice(3)} · ${r.exchange}${r.start?` · starts ${when(r.start,clock)}`:''}</div></div>`}).join('')
-  ||'<div class="tr none">Nothing yet where the exchanges agree on a main line. They\'ll show up here as they come in.</div>';
- known=new Set([...(known||[]),...items.map(x=>x.k)])}
+ $('trades').innerHTML=top.map(r=>{
+  const side=r.lean,old=new Date(r.both_ts*1000).toDateString()!==today,name=esc(sideName(r,side)),price=side==='over'?r.now:1-r.now;
+  const pick=kindOf(r)==='game'?(r.stat==='Total'?`${name} ${r.line}`:r.stat==='Moneyline'?`${name} moneyline`:name):`${name} ${r.line} ${esc(r.stat)}`;
+  const n=r.big.filter(b=>b.side===side).length,diff=Math.round(price*100)-Math.round(r.both_price*100);
+  return `<div class="tr hot ${known&&!known.has(r.id)?'new':''}"><div class="l"><time>${when(r.both_ts,old?{weekday:'short',...clock}:clock)}</time><span class="tag">🔥🐋</span><span class="amt">${usd(r[side])}</span></div>
+  <div><b>${esc(r.player)}</b></div><div class="l"><span class="pick ${side}">${pick}</span><span>${cents(price)} (${am(price)})</span></div>
+  <div class="why">${Math.round(100*r[side]/(r.over+r.under))}% of the money, ${n} big bet${n>1?'s':''}</div>
+  <div class="why">${diff?`${cents(r.both_price)} at first, now ${Math.abs(diff)}¢ ${diff>0?'worse':'better'}`:'Same price as at first'}</div>
+  <div class="dim">${r.match==='agree'?'🤝 Exchanges agree<br>':r.match==='split'?'↔️ Exchanges lean opposite ways<br>':''}${LNAME[r.league].slice(3)} · ${r.exchange}${r.start?` · starts ${when(r.start,clock)}`:''}</div></div>`}).join('')
+  ||'<div class="tr none">No hot + big plays right now. They\'ll show up here as they come in.</div>';
+ known=new Set([...(known||[]),...all.map(r=>r.id)])}
 
 function status(){
  if(!D){$('live').textContent=failed?'Offline':'Loading';$('meta').textContent=failed?'No data yet. Trying again every minute.':'';return}
