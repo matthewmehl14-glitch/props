@@ -630,6 +630,7 @@ def link_games(markets):
                               "start": None if m["start_est"] else m["start"]})
                 seen[key] = len(games) - 1, False
         m["gid"], m["swap"] = seen[key]
+        m["game_key"] = "|".join((m["league"], m["date"], *games[m["gid"]]["pairs"][0]))
         real = games[m["gid"]]["start"]
         if m["start_est"] and real:
             m["start"], m["start_est"] = real, False
@@ -778,6 +779,10 @@ def build_rows(markets, state, basis, errors, deadline):
             row["now"] = mid_price(m["bid"], m["ask"], row["last"])
             row["lean"] = lean(row)
             rows.append(row)
+            # Same "bet" on different exchanges = one line on board.html. "flip": teams listed the other way round.
+            who = m["game_key"] if m["kind"] == "game" else f"{m['league']}|{m['date']}|{norm_name(m['player'])}"
+            row["flip"] = bool(m["kind"] == "game" and m["swap"] and m["stat"] != "Total")
+            row["bet"] = f"{who}|{m['stat']}|{-m['line'] if row['flip'] and m['stat'] == 'Spread' else m['line']}"
             if m["kind"] == "game":
                 line = -m["line"] if m["swap"] and m["stat"] == "Spread" else m["line"]
                 links[m["id"]] = (m["gid"], m["stat"], line), m["swap"] and m["stat"] != "Total"
@@ -1056,9 +1061,11 @@ def main():
                ("Polymarket props", poly_markets), ("Polymarket game lines", poly_games))
     with ThreadPoolExecutor(len(sources)) as pool:
         jobs = [(name, pool.submit(fn)) for name, fn in sources]
+    sources_ok = state.setdefault("sources", {})     # when each exchange was last read, for board.html
     for name, job in jobs:
         try:
             markets += job.result()
+            sources_ok[name] = int(time.time())
         except Exception as e:
             errors.append(f"{name} unavailable: {e}")
             print(f"  ! {errors[-1]}")
@@ -1094,7 +1101,7 @@ def main():
         print(f"  {len(alerts)} new alerts logged, {len(both)} hot + big sent to Discord")
 
     DATA_FILE.parent.mkdir(exist_ok=True)
-    DATA_FILE.write_text(json.dumps({"updated": int(time.time()), "errors": errors, "rows": rows}))
+    DATA_FILE.write_text(json.dumps({"updated": int(time.time()), "errors": errors, "sources": sources_ok, "rows": rows}))
     STATE_FILE.parent.mkdir(exist_ok=True)
     STATE_FILE.write_text(json.dumps(state))
     print(f"  {len(rows)} markets with pregame trades, {time.time() - began:.0f}s total")
