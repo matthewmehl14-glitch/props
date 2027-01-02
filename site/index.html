@@ -65,6 +65,7 @@ select.on{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
 .card.over{border-color:#3fb6c9;box-shadow:0 0 20px #4fe0e82e}.card.under{border-color:#c4702f;box-shadow:0 0 20px #ff9a3d2e}
 .card.fresh{animation:flash 2.5s ease-out}
 .badge{position:absolute;top:-13px;left:50%;transform:translateX(-50%);white-space:nowrap;max-width:88%;overflow:hidden;text-overflow:ellipsis;padding:2px 13px;border-radius:99px;font-size:.8rem;font-weight:700;border:1px solid;background:#14202f}
+.badge.star{color:#fff3c4;border-color:#f5c542;background:#4a3a0c;box-shadow:0 0 16px #f5c54266}.card.starred{border-color:#f5c542;box-shadow:0 0 22px #f5c54238}.tr.star{background:#3d310f66;box-shadow:inset 3px 0 #f5c542}.tr .bad{color:var(--down)}
 .badge.hot{color:#ffd0a0;border-color:var(--hot);background:#4a2810;box-shadow:0 0 16px #ff9a3d66}
 .badge.over{color:#a5f0f4;border-color:#3fb6c9;background:#10333f}.badge.under{color:#ffc894;border-color:#c4702f;background:#3b2314}
 .badge.mute{color:var(--dim);border-color:var(--line)}
@@ -106,9 +107,10 @@ select.on{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
 <div class="odds" id="odds" role="group" aria-label="Odds range"><span>Odds</span><input id="omin" placeholder="+150" aria-label="Longest odds" autocomplete="off" autocapitalize="off" maxlength="6"><span>to</span><input id="omax" placeholder="-200" aria-label="Shortest odds" autocomplete="off" autocapitalize="off" maxlength="6"><button type="button" id="oclear" aria-label="Clear odds range" hidden>✕</button></div>
 <input id="q" type="search" placeholder="Search" aria-label="Search player or team">
 </div><div id="ohint" aria-live="polite" hidden></div><div id="list"></div>
+<p class="dim">⭐ Best plays are hot + big bets that fit the plan. Props: Kalshi, longer than -150, one per player. Moneylines and spreads: two per game, same team. No NFL yet. Half stake means a prop longer than +150.</p>
 <p class="dim">Dollars are what takers risked before game start. 🔥 Hot means 75% or more on one side, a price that moved 2¢ or more that way, and at least <span id="min"></span> bet. The main line is the one priced closest to 50¢ on each exchange. A taker can be a hedger or market maker, so treat this as a signal to check, not a bet.</p>
 </section>
-<aside id="feed" aria-label="Live hot and big plays"><header><h2>Live hot + big plays</h2><div class="dim">Newest first, from every league</div><select id="ftype" aria-label="Live plays shown"><option value="">All hot + big</option><option value="team">Moneylines + spreads</option><option value="main">Main lines only</option></select></header><div id="trades"></div></aside>
+<aside id="feed" aria-label="Live hot and big plays"><header><h2>Live hot + big plays</h2><div class="dim">Newest first, from every league</div><select id="ftype" aria-label="Live plays shown"><option value="star">⭐ Best plays</option><option value="all">All hot + big</option><option value="team">Moneylines + spreads</option><option value="main">Main lines only</option></select></header><div id="trades"></div></aside>
 </main><script>
 const POLL=60000,FRESH_MIN=45;            // check for new data every minute; "Live" means under 45 minutes old
 const $=id=>document.getElementById(id),IDS=['kind','q','lines','ftype','omin','omax'];
@@ -122,7 +124,7 @@ let D=null,totals={},fresh=new Set(),shown='',failed=false,busy=false,saved={};
 try{saved=JSON.parse(localStorage.getItem('propflow')||'{}')}catch(e){}
 if(saved.kind)$('kind').value=saved.kind;
 for(const id of ['q','lines','ftype','omin','omax'])if(saved[id])$(id).value=saved[id];
-if($('ftype').selectedIndex<0)$('ftype').value='';                                   // a choice from an older version
+if($('ftype').selectedIndex<0)$('ftype').value='star';                                   // a choice from an older version
 
 // Dropdowns that take several choices. Nothing ticked means everything is shown.
 const MS={league:'All leagues',ex:'All exchanges',stat:'All stats',show:'All activity'},PICK={},OPTS={};
@@ -140,7 +142,7 @@ function options(id,opts){
 function leagues(){const has=LEAGUES[$('kind').value];for(const l of [...PICK.league])if(!has.includes(l))PICK.league.delete(l);
  options('league',has.map(l=>[l,LNAME[l]]));$('min').textContent=$('kind').value==='game'?'$10,000':'$500'}
 leagues();options('ex',['Kalshi','Novig','Polymarket'].map(x=>[x,x]));options('stat',[...PICK.stat].map(x=>[x,x]));
-options('show',[['lean','🔥 Hot'],['big','🐋 Big bets'],['agree','🤝 Exchanges agree']]);
+options('show',[['star','⭐ Best plays'],['lean','🔥 Hot'],['big','🐋 Big bets'],['agree','🤝 Exchanges agree']]);
 function shut(except){for(const id in MS)if(id!==except){$(id).lastChild.hidden=true;$(id).firstChild.setAttribute('aria-expanded','false')}}
 for(const id in MS){const b=$(id).firstChild,m=$(id).lastChild;
  b.addEventListener('click',()=>{shut(id);m.hidden=!m.hidden;b.setAttribute('aria-expanded',String(!m.hidden));
@@ -150,8 +152,12 @@ for(const id in MS){const b=$(id).firstChild,m=$(id).lastChild;
 document.addEventListener('click',e=>{const o=e.target.closest('.ms');shut(o&&o.id)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const o=Object.keys(MS).find(id=>!$(id).lastChild.hidden);shut();if(o)$(o).firstChild.focus()}});
 
+// How the price has moved since a play was first picked. Over 2¢ worse means the value is probably gone.
+function starNote(r){const now=r.star.side==='over'?r.now:1-r.now,d=Math.round(now*100)-Math.round(r.star.price*100);
+ return{now,d,ok:d<=2,half:kindOf(r)==='prop'&&r.star.price<.4,text:`${cents(r.star.price)} when picked, now ${cents(now)}. ${d>2?`${d}¢ worse, skip unless your book is better`:d>0?`${d}¢ worse, still OK`:d<0?`${-d}¢ better`:'Same price'}`}}
 function badge(r,t,side){
  const pct=Math.round(100*r[side]/t),price=side==='over'?r.now:1-r.now;
+ if(r.star){const n=starNote(r);return['star',`⭐ ${esc(sideName(r,r.star.side)).toUpperCase()}${n.half?' · HALF STAKE':''}${n.ok?'':' · PRICE GONE'}`]}
  if(r.lean)return['hot',`🔥 HOT · ${pct}% ${esc(sideName(r,side)).toUpperCase()}`];
  if(r.match==='agree')return[side,'🤝 EXCHANGES AGREE'];
  if(r.big.length)return[r.big[r.big.length-1].side,'🐋 BIG BET'];
@@ -166,9 +172,11 @@ function card(r){
  const ini=r.player.replace(/\s+(Jr\.?|Sr\.?|II|III|IV)$/,'').split(/\s+/).map(w=>w[0]).filter((c,i,a)=>!i||i===a.length-1).join('');
  let h=0;for(const c of r.player)h=(h*31+c.charCodeAt(0))%360;
  const notes=r.big.slice(-3).reverse().map(x=>`🐋 ${usd(x.dollars)} on ${esc(sideName(r,x.side))} at ${cents(x.price)} (${am(x.price)}), ${when(x.ts,{weekday:'short',...clock})}`);
- if(r.both_ts)notes.unshift(`🔥🐋 Hot + big since ${when(r.both_ts,{weekday:'short',...clock})} at ${cents(r.both_price)}, now ${cents(r.lean==='over'?r.now:1-r.now)}`);
+ if(r.star)notes.unshift(`⭐ Picked ${when(r.star.ts,{weekday:"short",...clock})}: ${starNote(r).text}`);
+ if(r.star&&r.lean&&r.lean!==r.star.side)notes.unshift('⚠️ The money has since moved to the other side');
+ if(r.both_ts&&!r.star)notes.unshift(`🔥🐋 Hot + big since ${when(r.both_ts,{weekday:'short',...clock})} at ${cents(r.both_price)}, now ${cents(r.lean==='over'?r.now:1-r.now)}`);
  if(r.match==='split')notes.push('Exchanges lean opposite ways');
- return `<article class="card ${r.lean||''} ${fresh.has(r.id)?'fresh':''}">${b?`<div class="badge ${b[0]}">${b[1]}</div>`:''}
+ return `<article class="card ${r.star?'starred':r.lean||''} ${fresh.has(r.id)?'fresh':''}">${b?`<div class="badge ${b[0]}">${b[1]}</div>`:''}
  <div class="top"><div class="av" aria-hidden="true" style="background:linear-gradient(145deg,hsl(${h} 60% 42%),hsl(${(h+40)%360} 65% 24%))">${game?(ICON[r.league]||'🏀'):esc(ini)+`<span>${ICON[r.league]||'🏀'}</span>`}</div>
  <div class="who"><div class="name">${esc(r.player)}</div><div class="stat">${game?(r.stat==='Total'?`Total ${r.line}`:esc(r.stat)):`${r.line} ${esc(r.stat)}`}</div>
  <div class="dim">${LNAME[r.league].slice(3)} · ${r.exchange}${r.start?` · ${r.start_est?'about ':''}${when(r.start,{weekday:'short',...clock})}`:''}</div></div>
@@ -203,7 +211,7 @@ function draw(force){
  $('lines').classList.toggle('on',!!M);
  // Hot and big together means big bets on the hot side, not against it
  const both=mode==='all'&&PICK.show.has('lean')&&PICK.show.has('big');
- const is=(r,w)=>w==='lean'?!!r.lean:w==='big'?(both?r.big.some(b=>b.side===r.lean):r.big.length>0):r.match==='agree';
+ const is=(r,w)=>w==='star'?!!r.star:w==='lean'?!!r.lean:w==='big'?(both?r.big.some(b=>b.side===r.lean):r.big.length>0):r.match==='agree';
  const open=D.rows.filter(r=>kindOf(r)===K&&(!r.start||r.start*1000>Date.now()));
  const rows=open.filter(r=>inOdds(r)&&ok('league',r.league)&&ok('ex',r.exchange)&&ok('stat',r.stat)&&(!M||r.main!==false)&&(!Q||r.player.toLowerCase().includes(Q))
   &&(!W.length||(mode==='all'?W.every(w=>is(r,w)):W.some(w=>is(r,w)))));
@@ -214,21 +222,21 @@ function draw(force){
 let known=null,feedKey='';
 function feed(){
  if(!D)return;
- const F=$('ftype').value,all=D.rows.filter(r=>r.both_ts&&!(r.start&&r.start*1000<Date.now())).sort((x,y)=>y.both_ts-x.both_ts);
- const top=all.filter(r=>!F||(F==='main'?r.main!==false:r.stat==='Moneyline'||r.stat==='Spread')).slice(0,150);
+ const F=$('ftype').value,stars=F==='star',at=r=>stars?r.star.ts:r.both_ts,all=D.rows.filter(r=>(stars?r.star:r.both_ts)&&!(r.start&&r.start*1000<Date.now())).sort((x,y)=>at(y)-at(x));
+ const top=all.filter(r=>F==='all'||stars||(F==='main'?r.main!==false:r.stat==='Moneyline'||r.stat==='Spread')).slice(0,150);
  const today=new Date().toDateString(),key=F+today+D.updated+top.map(r=>r.id).join();
  if(key===feedKey)return;feedKey=key;
  $('trades').innerHTML=top.map(r=>{
-  const side=r.lean,old=new Date(r.both_ts*1000).toDateString()!==today,name=esc(sideName(r,side)),price=side==='over'?r.now:1-r.now;
+  const side=stars?r.star.side:r.lean,old=new Date(at(r)*1000).toDateString()!==today,name=esc(sideName(r,side)),price=side==='over'?r.now:1-r.now;
   const pick=kindOf(r)==='game'?(r.stat==='Total'?`${name} ${r.line}`:r.stat==='Moneyline'?`${name} moneyline`:name):`${name} ${r.line} ${esc(r.stat)}`;
-  const n=r.big.filter(b=>b.side===side).length,diff=Math.round(price*100)-Math.round(r.both_price*100);
-  return `<div class="tr hot ${known&&!known.has(r.id)?'new':''}"><div class="l"><time>${when(r.both_ts,old?{weekday:'short',...clock}:clock)}</time><span class="tag">🔥🐋</span><span class="amt">${usd(r[side])}</span></div>
+  const n=r.big.filter(b=>b.side===side).length,first=stars?r.star.price:r.both_price,diff=Math.round(price*100)-Math.round(first*100),n2=stars?starNote(r):null;
+  return `<div class="tr ${stars?'star':'hot'} ${known&&!known.has((stars?'*':'')+r.id)?'new':''}"><div class="l"><time>${when(at(r),old?{weekday:'short',...clock}:clock)}</time><span class="tag">${stars?(n2.half?'⭐ HALF STAKE':'⭐'):(r.star?'⭐ ':'')+'🔥🐋'}</span><span class="amt">${usd(r[side])}</span></div>
   <div><b>${esc(r.player)}</b></div><div class="l"><span class="pick ${side}">${pick}</span><span>${cents(price)} (${am(price)})</span></div>
   <div class="why">${Math.round(100*r[side]/(r.over+r.under))}% of the money, ${n} big bet${n>1?'s':''}</div>
-  <div class="why">${diff?`${cents(r.both_price)} at first, now ${Math.abs(diff)}¢ ${diff>0?'worse':'better'}`:'Same price as at first'}</div>
+  <div class="why ${stars&&!n2.ok?'bad':''}">${stars?n2.text:diff?`${cents(r.both_price)} at first, now ${Math.abs(diff)}¢ ${diff>0?'worse':'better'}`:'Same price as at first'}</div>
   <div class="dim">${r.match==='agree'?'🤝 Exchanges agree<br>':r.match==='split'?'↔️ Exchanges lean opposite ways<br>':''}${LNAME[r.league].slice(3)} · ${r.exchange}${r.start?` · starts ${when(r.start,clock)}`:''}</div></div>`}).join('')
-  ||'<div class="tr none">No hot + big plays right now. They\'ll show up here as they come in.</div>';
- known=new Set([...(known||[]),...all.map(r=>r.id)])}
+  ||`<div class="tr none">${stars?'No ⭐ plays right now. They show up here as they qualify.':'Nothing here right now. Plays show up as they come in.'}</div>`;
+ known=new Set([...(known||[]),...D.rows.flatMap(r=>[r.both_ts?r.id:'',r.star?'*'+r.id:''])])}
 
 function status(){
  if(!D){$('live').textContent=failed?'Offline':'Loading';$('meta').textContent=failed?'No data yet. Trying again every minute.':'';return}
