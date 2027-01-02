@@ -93,7 +93,9 @@ select.on{border-color:var(--hot);box-shadow:0 0 14px #ff9a3d40}
 @media(max-width:520px){h1{font-size:1.6rem}.filters>select,.filters>.ms{flex:1 1 calc(50% - 5px);min-width:0}.ms>button{max-width:none}.filters>input,.filters>.odds{flex-basis:100%}.odds input{flex:1;min-width:0}
 .av{width:46px;height:46px;font-size:1rem}.price{font-size:.92rem;padding:4px 8px}.top{gap:10px}.mv{font-size:.8rem}.team{max-width:110px;font-size:.92rem}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+main{row-gap:16px}.views{grid-column:1/-1;order:-2;justify-self:start;display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#162133}.views a{display:flex;align-items:center;min-height:44px;padding:0 18px;color:var(--dim);font-weight:700;text-decoration:none}.views a[aria-current]{background:#24507f;color:#fff}.views a:focus-visible{outline:2px solid #4fe0e8;outline-offset:-3px}
 </style></head><body><main>
+<nav class="views" aria-label="View"><a href="index.html" aria-current="page">Cards</a><a href="board.html">Board</a></nav>
 <section id="board">
 <header><div><h1>Prop Money Flow</h1><div id="status" role="status"><span id="live" class="live old">Loading</span><span id="meta"></span></div></div><div id="count" hidden></div></header>
 <div id="warn"></div>
