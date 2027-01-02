@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from flow import (ET, GAME_STATS, KALSHI, NOVIG, POLY_MARKETS, fetch, hot_and_big, is_a, norm_name,
-                  play_id, same_team, team_name, team_of, teams)
+                  play_id, same_team, star_plays, team_name, team_of, teams, with_day)
 
 UNIT_DOLLARS = 15       # 1 unit. Every play is graded as risking exactly 1 unit
 HOURS_AFTER_START = 2   # don't look for a result sooner than this
@@ -320,6 +320,27 @@ def site_lines(rows):
     return out
 
 
+def star_report(grades, log, new):
+    """The plan's picks, worked out from the log so they match the website's stars exactly."""
+    picks = star_plays(with_day(log))
+    mine = [g for g in grades if g["key"] in picks]
+    if not mine:
+        return ""
+
+    def lines(rows):
+        props = [r for r in rows if r["stat"] not in GAME_STATS]
+        parts = [("Props, +150 to -149", [r for r in props if float(r["price"]) >= 0.40]),
+                 ("Props, longer than +150", [r for r in props if float(r["price"]) < 0.40]),
+                 ("Moneylines + spreads", [r for r in rows if r["stat"] in GAME_STATS])]
+        return [f"{name}: {summary(part)}" for name, part in parts if part]
+
+    out = ["**⭐ Starred plays**"]
+    for day in sorted({g["game_date"] for g in new if g["key"] in picks})[-3:] or [max(g["game_date"] for g in mine)]:
+        rows = [g for g in mine if g["game_date"] == day]
+        out += ["", f"**{datetime.fromisoformat(day).strftime('%a %b %-d')}: {summary(rows)}**", *lines(rows)]
+    return "\n".join(out + ["", f"**All time: {summary(mine)}**", *lines(mine), "", ""])
+
+
 def site_report(grades, new, pending):
     days = defaultdict(list)
     for g in grades:
@@ -412,7 +433,8 @@ def main():
     site, site_new, site_pending, site_notes, site_errors = grade_file(SITE_FILE, SITE_GRADES_FILE, SITE_FIELDS)
     grades, new, pending, notes, errors = grade_file(LOG_FILE, GRADES_FILE, FIELDS)
     notes, errors = notes + site_notes, errors + site_errors
-    text = site_report(site, site_new, site_pending) if site or site_pending else ""
+    text = star_report(grades, read_csv(LOG_FILE), new)
+    text += site_report(site, site_new, site_pending) if site or site_pending else ""
     text += build_report(grades, new, pending, sorted(set(notes)))
     if errors:
         text += f"\n⚠️ {errors} lookups failed. Run the grader again to retry them."
