@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a1220">
+<title>Prop Money Flow board</title>
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a1220;--row:#101a29;--open:#152236;--line:#22314a;--text:#eef4fb;--dim:#9db0c5;--over:#7feaf0;--under:#ffb45a;--star:#f5c542;--hot:#ff9a3d;--bad:#ff8d85;--good:#4ade80;
+--cols:minmax(210px,1.7fr) minmax(150px,1.05fr) repeat(3,minmax(120px,1fr)) 92px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:500 15px/1.35 Saira,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1560px;margin:auto;padding:16px 20px 56px}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px}
+h1{margin:0;font-size:1.35rem;font-weight:800;line-height:1.1;color:#6cc8f7}
+#feeds{display:flex;flex-wrap:wrap;gap:4px 18px;margin-left:auto;font-size:.88rem;color:var(--dim)}
+#feeds span:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--good);margin-right:6px}
+#feeds .old{color:var(--hot);font-weight:700}#feeds .old:before{background:var(--hot)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 10px}
+select,input{font:inherit;color:var(--text);background:#162133;border:1px solid var(--line);border-radius:8px;min-height:44px;padding:6px 12px;min-width:0}
+select.on{border-color:#4b9bff}#q{flex:1 1 150px}
+.info{display:flex;justify-content:space-between;align-items:center;min-height:36px;color:var(--dim);font-size:.88rem;gap:12px}
+.info button{font:inherit;font-weight:700;color:#a9dcff;background:none;border:0;min-height:36px;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+#warn{color:var(--hot);font-size:.88rem}
+.cols,.row{display:grid;grid-template-columns:var(--cols);gap:0 14px;align-items:center}
+.cols{position:sticky;top:0;z-index:5;background:var(--bg);color:var(--dim);font-size:.85rem;padding:8px 14px;border-bottom:1px solid var(--line)}
+.cols :last-child,.sum{text-align:right}
+.bet{border-bottom:1px solid var(--line);background:var(--row)}
+.bet.star{background:#1d1c1c}.bet.open{background:var(--open)}
+.row{width:100%;font:inherit;color:inherit;text-align:left;background:none;border:0;padding:9px 14px;cursor:pointer;min-height:62px}
+.row:hover{background:#ffffff08}
+.row:focus-visible,select:focus-visible,input:focus-visible,.info button:focus-visible{outline:2px solid #4fe0e8;outline-offset:-2px}
+.name{font-weight:700;font-size:1.03rem;overflow-wrap:anywhere}.dim{color:var(--dim);font-size:.86rem}
+.pick{font-weight:700}.pick.over{color:var(--over)}.pick.under{color:var(--under)}
+.sig .pick{display:block}.tag{font-size:.84rem;color:var(--dim)}.star .tag em{color:var(--star)}.tag em{font-style:normal;font-weight:700;color:var(--hot)}
+.cell{display:block;min-width:0}.cell i{display:none;font-style:normal;color:var(--dim);font-size:.8rem}
+.cell .p{font-weight:700}.cell .p small{font-weight:500;color:var(--dim);font-size:.86rem}
+.cell.best .p{color:var(--good)}
+.cell .m{display:block;color:var(--dim);font-size:.86rem;white-space:nowrap}
+.cell .b{display:block;height:3px;margin-top:4px;background:#2a3a50;border-radius:2px;overflow:hidden}.cell .b s{display:block;height:100%;background:var(--over)}.under .cell .b s{background:var(--under)}
+.cell.none{color:#71859c}.sum b{display:block;font-weight:800;font-size:1.03rem}
+.bad{color:var(--bad)}.new{animation:fl 5s ease-out}@keyframes fl{0%{background:#1d5560}}
+.more{padding:4px 14px 16px;display:grid;gap:12px}
+.more p{margin:0}.more .ex{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px 28px;border-top:1px solid var(--line);padding-top:12px}
+.more h3{margin:0 0 4px;font-size:.98rem}.more dl{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;margin:0;font-size:.92rem}.more dt{color:var(--dim)}.more dd{margin:0;text-align:right}
+.more ul{list-style:none;margin:8px 0 0;padding:0;font-size:.9rem}
+.empty{padding:40px 14px;color:var(--dim);text-align:center}
+.foot{color:var(--dim);font-size:.86rem;max-width:75ch}
+@media(max-width:900px){
+ main{padding:12px 0 48px}.head,.filters,.info,#warn,.foot{padding-left:12px;padding-right:12px}#feeds{margin-left:0;gap:4px 14px;font-size:.84rem}
+ .filters{display:grid;grid-template-columns:1fr 1fr}
+ .cols{display:none}.list{border-top:1px solid var(--line)}
+ .row{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 10px;padding:11px 12px}
+ .who{grid-column:1/3}.sum{grid-column:3;grid-row:1}.sig{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:0 10px;align-items:baseline}.sig .pick{display:inline}
+ .cell i{display:block}.cell .p small{display:block;line-height:1.1}.cell .m{font-size:.82rem}.more{padding:4px 12px 16px}}
+@media(prefers-reduced-motion:reduce){.new{animation:none}}
+</style></head><body><main>
+<div class="head"><h1>Prop Money Flow</h1><div id="feeds" role="status"></div></div>
+<div class="filters">
+<select id="kind" aria-label="Type"><option value="prop">Player props</option><option value="game">Game lines</option></select>
+<select id="league" aria-label="League"></select>
+<select id="sig" aria-label="Signal"><option value="any">Any signal</option><option value="star">⭐ Best plays</option><option value="both">🔥🐋 Hot + big</option><option value="agree">🤝 Exchanges agree</option><option value="multi">On 2+ exchanges</option><option value="">Everything</option></select>
+<select id="min" aria-label="Minimum dollars"><option value="0">Any amount</option><option value="500">$500 or more</option><option value="1000">$1,000 or more</option><option value="2500">$2,500 or more</option><option value="5000">$5,000 or more</option><option value="10000">$10,000 or more</option><option value="25000">$25,000 or more</option></select>
+<select id="sort" aria-label="Order"><option value="sig">Best signal first</option><option value="money">Most money first</option><option value="start">Starting soonest</option></select>
+<input id="q" type="search" placeholder="Search" aria-label="Search player or team">
+</div>
+<div id="warn"></div>
+<div class="info"><span id="count"></span><button id="resort" hidden>Update the order</button></div>
+<div class="cols"><span>Bet</span><span>Where the money is</span><span>Kalshi</span><span>Novig</span><span>Polymarket</span><span>Total</span></div>
+<div class="list" id="list"></div>
+<p class="foot">Each row is one bet. All three prices are for the side shown in "Where the money is", and the percent is how much of that exchange's money is on it. Green is the lowest price, when it beats another exchange by 1¢ or more. Tap a row for details.</p>
+</main><script>
+const $=id=>document.getElementById(id),EX=['Kalshi','Novig','Polymarket'],IDS=['kind','league','sig','min','sort'];
+const LG={prop:['NBA','NHL','NFL'],game:['NBA','NHL','NFL','NCAAM','NCAAW']},LN={NCAAM:"NCAA Men's",NCAAW:"NCAA Women's"};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),usd=n=>'$'+Math.round(n).toLocaleString('en-US'),short=n=>n<1000?'$'+Math.round(n):n<99950?'$'+(n/1000).toFixed(1)+'k':'$'+Math.round(n/1000)+'k';
+const C=p=>Math.round(p*100),cents=p=>C(p)+'¢',am=p=>p<=0||p>=1?'':p>=.5?'-'+Math.round(100*p/(1-p)):'+'+Math.round(100*(1-p)/p);
+const time=(t,day)=>new Date(t*1000).toLocaleString('en-US',{...(day?{weekday:'short'}:{}),hour:'numeric',minute:'2-digit'}),other=s=>s==='over'?'under':'over';
+let D=null,G=[],order=[],open=new Set(),seen=null,failed=false,saved={};
+try{saved=JSON.parse(localStorage.getItem('propboard')||'{}')}catch(e){}
+function leagues(v){$('league').innerHTML='<option value="">All leagues</option>'+LG[$('kind').value].map(l=>`<option value="${l}">${LN[l]||l}</option>`).join('');$('league').value=v||'';if($('league').selectedIndex<0)$('league').value=''}
+if(saved.kind)$('kind').value=saved.kind;leagues(saved.league);
+for(const id of ['sig','min','sort'])if(id in saved){$(id).value=saved[id];if($(id).selectedIndex<0)$(id).selectedIndex=0}
+
+// Put the same bet from each exchange on one line, with the teams the same way round
+function group(rows){
+ const m=new Map();for(const r of rows){const k=r.bet||r.id;m.has(k)?m.get(k).push(r):m.set(k,[r])}
+ return [...m].map(([key,rs])=>{
+  rs.sort((a,b)=>b.over+b.under-a.over-a.under);
+  const base=rs[0],parts=rs.map(r=>{const f=!!r.flip!==!!base.flip,s=x=>x&&(f?other(x):x);
+   return{r,ex:r.exchange,now:f?1-r.now:r.now,first:f?1-r.first:r.first,over:f?r.under:r.over,under:f?r.over:r.under,over_n:f?r.under_n:r.over_n,under_n:f?r.over_n:r.under_n,
+    lean:s(r.lean),star:r.star&&{...r.star,side:s(r.star.side)},big:r.big.map(b=>({...b,side:s(b.side)}))}});
+  const sum=s=>parts.reduce((t,p)=>t+p[s],0),star=parts.find(p=>p.star),both=parts.filter(p=>p.r.both_ts),hot=parts.filter(p=>p.lean),big=parts.some(p=>p.big.length);
+  const side=star?star.star.side:both.length?both[0].lean:hot.length?hot[0].lean:sum('over')>=sum('under')?'over':'under',total=sum('over')+sum('under');
+  return{key,base,parts,star,both,hot,big,side,total,share:sum(side)/(total||1),start:base.start,match:rs.some(r=>r.match==='split')?'split':rs.some(r=>r.match==='agree')?'agree':null,
+   rank:star?4:both.length?3:hot.length?2:big?1:0,n:new Set(rs.map(r=>r.exchange)).size}})}
+const price=(p,s)=>s==='over'?p.now:1-p.now;
+const sideName=(g,s)=>g.base.kind==='game'?g.base.sides[s==='over'?0:1]:s[0].toUpperCase()+s.slice(1);
+const pick=g=>{const n=sideName(g,g.side),b=g.base;return b.kind==='game'?(b.stat==='Total'?`${n} ${b.line}`:n):`${n} ${b.line}`};
+function note(g){const s=g.star.star,now=price(g.star,s.side),d=C(now)-C(s.price);return{ok:d<=2,half:g.base.kind!=='game'&&s.price<.4,text:`${cents(s.price)} when picked, ${cents(now)} now`+(d>2?', skip unless your book is better':'')}}
+function feedAge(ex){                                       // the older of this exchange's two lists that matters here
+ const t=(D.sources||{})[`${ex} ${$('kind').value==='game'?'game lines':'props'}`];return t||(D.sources?0:D.updated)}
+const late=ex=>{const t=feedAge(ex);return t<D.updated-900||Date.now()/1000-t>2700};   // missed a run, or nothing new for 45 minutes
+function cell(g,ex){
+ const ps=g.parts.filter(p=>p.ex===ex),p=ps[0];
+ if(!p)return`<span class="cell none"><i>${ex}</i>${late(ex)?'Not updated':'No bets'}</span>`;
+ const t=ps.reduce((a,x)=>a+x.over+x.under,0),mine=ps.reduce((a,x)=>a+x[g.side],0),pc=Math.round(100*mine/(t||1)),v=price(p,g.side);
+ const all=g.parts.map(x=>C(price(x,g.side))),best=g.n>1&&C(v)===Math.min(...all)&&Math.max(...all)>C(v);
+ return`<span class="cell ${best?'best':''}"><i>${ex}</i><span class="p">${cents(v)} <small>${am(v)}</small></span><span class="m">${pc}% of ${short(t)}</span><span class="b"><s style="width:${pc}%"></s></span></span>`}
+function signal(g){
+ const x=[];if(g.star){const n=note(g);x.push(n.half?'⭐ Half stake':'⭐ Best play')}else if(g.both.length)x.push('🔥🐋 Hot + big');else if(g.hot.length)x.push('🔥 Hot');else if(g.big)x.push('🐋 Big bet');
+ const a=g.match==='agree'?'🤝 Agree':g.match==='split'?'↔️ Split':'';
+ return`<span class="tag"><em>${x}</em>${x.length&&a?' · ':''}${a}</span>`+(g.star&&!note(g).ok?' <span class="tag bad">Price gone</span>':'')}
+function more(g){
+ const b=g.base,out=[];
+ if(g.star)out.push(`<p class="${note(g).ok?'':'bad'}">⭐ Picked on ${g.star.ex} ${time(g.star.star.ts,1)}: ${note(g).text}</p>`);
+ if(g.match)out.push(`<p>${g.match==='agree'?'🤝 The exchanges lean the same way':'↔️ The exchanges lean opposite ways'}</p>`);
+ const [o,u]=['over','under'].map(s=>esc(sideName(g,s)));
+ out.push('<div class="ex">'+EX.flatMap(e=>g.parts.filter(p=>p.ex===e)).map(p=>{const t=p.over+p.under||1,n=p.r.orders||1,mv=C(price(p,g.side))-C(g.side==='over'?p.first:1-p.first);
+  return`<div><h3>${p.ex}${p.lean?' 🔥':''}</h3><dl><dt>Money on ${o}</dt><dd>${usd(p.over)} (${Math.round(100*p.over/t)}%)</dd><dt>Money on ${u}</dt><dd>${usd(p.under)} (${Math.round(100*p.under/t)}%)</dd>${p.over_n==null?'':`<dt>Bets</dt><dd>${p.over_n} / ${p.under_n}</dd>`}<dt>${esc(sideName(g,g.side))} price</dt><dd>${mv?`${mv>0?'up':'down'} ${Math.abs(mv)}¢ since first bet`:'no change'}</dd></dl>
+  ${p.big.length?`<ul>${p.big.slice(-4).reverse().map(x=>`<li>🐋 ${usd(x.dollars)} on ${esc(sideName(g,x.side))} at ${cents(x.price)}, ${time(x.ts,1)}</li>`).join('')}</ul>`:''}</div>`}).join('')+'</div>');
+ return`<div class="more">${out.join('')}</div>`}
+function html(g){
+ const b=g.base,o=open.has(g.key),what=b.kind==='game'?b.stat:b.stat;
+ return`<div class="bet ${g.side} ${g.star?'star':''} ${o?'open':''} ${seen&&!seen.has(g.key)?'new':''}"><button class="row" data-k="${esc(g.key)}" aria-expanded="${o}">
+ <span class="who"><span class="name">${esc(b.player)}</span><br><span class="dim">${esc(what)} · ${LN[b.league]||b.league}${b.start?` · ${time(b.start)}`:''}</span></span>
+ <span class="sig"><span class="pick ${g.side}">${esc(pick(g))}</span> ${signal(g).replace('<span class="tag">','<span class="tag line">')}</span>
+ ${EX.map(e=>cell(g,e)).join('')}<span class="sum"><b>${usd(g.total)}</b><span class="dim">${Math.round(100*g.share)}% this side</span></span></button>${o?more(g):''}</div>`}
+const by={sig:(a,b)=>b.rank-a.rank||b.total-a.total,money:(a,b)=>b.total-a.total,start:(a,b)=>a.start-b.start||b.total-a.total};
+function draw(resort){
+ if(!D)return;const K=$('kind').value,L=$('league').value,S=$('sig').value,M=+$('min').value,Q=$('q').value.trim().toLowerCase();
+ for(const id of ['league','min'])$(id).classList.toggle('on',$(id).selectedIndex>0);
+ const all=G.filter(g=>g.base.kind===K&&(!g.start||g.start*1000>Date.now()));
+ const list=all.filter(g=>(!L||g.base.league===L)&&g.total>=M&&(!Q||g.parts.some(p=>p.r.player.toLowerCase().includes(Q)))&&(!S||(S==='any'?g.rank>0:S==='star'?g.star:S==='both'?g.both.length:S==='agree'?g.match==='agree':g.n>1)));
+ const best=[...list].sort(by[$('sort').value]),keys=best.map(g=>g.key),at=new Map(list.map(g=>[g.key,g]));
+ // On new data rows stay where they are and new bets go on top, so nothing moves while you're reading
+ if(resort)order=keys;else{const had=new Set(order);order=[...keys.filter(k=>!had.has(k)),...order.filter(k=>at.has(k))]}
+ $('resort').hidden=order.join()===keys.join();
+ $('count').textContent=`${list.length} bet${list.length===1?'':'s'}${list.length===all.length?'':` of ${all.length}`}${order.length>200?', showing 200':''}`;
+ const f=document.activeElement&&document.activeElement.dataset.k;
+ $('list').innerHTML=order.slice(0,200).map(k=>html(at.get(k))).join('')||`<div class="empty">${all.length?'Nothing matches these filters.':'No games in the next 12 hours yet.'}</div>`;
+ if(f){const e=[...document.querySelectorAll('.row')].find(x=>x.dataset.k===f);if(e)e.focus({preventScroll:true})}}
+function feeds(){
+ if(!D){$('feeds').textContent=failed?'No data yet. Trying again every minute.':'Loading';return}
+ $('feeds').innerHTML=EX.map(e=>{const t=feedAge(e),m=Math.max(0,Math.floor((Date.now()/1000-t)/60));return`<span class="${late(e)?'old':''}">${e} ${!t?'not loaded':m<1?'just now':m<60?m+' min ago':Math.floor(m/60)+' hr ago'}</span>`}).join('')}
+async function load(){
+ try{let d;if(window.SAMPLE)d=D||window.SAMPLE();else{const r=await fetch('data.json?'+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;d=await r.json()}failed=false;
+  if(!D||d.updated>D.updated){const first=!D;if(!first)seen=new Set(G.map(g=>g.key));D=d;G=group(d.rows);$('warn').textContent=(d.errors||[]).join('. ');draw(first);seen=null}
+ }catch(e){failed=true}feeds()}
+$('list').addEventListener('click',e=>{const b=e.target.closest('.row');if(!b)return;const k=b.dataset.k;open.has(k)?open.delete(k):open.add(k);draw()});
+$('resort').addEventListener('click',()=>draw(true));$('q').addEventListener('input',()=>draw(true));
+for(const id of IDS)$(id).addEventListener('change',()=>{if(id==='kind')leagues();draw(true);feeds();try{localStorage.setItem('propboard',JSON.stringify(Object.fromEntries(IDS.map(i=>[i,$(i).value]))))}catch(e){}});
+load();setInterval(load,60000);setInterval(feeds,15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+</script></body></html>
