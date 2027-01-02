@@ -59,7 +59,7 @@ select.on{border-color:#4b9bff}#q{flex:1 1 150px}
 </style></head><body><main>
 <div class="head"><h1>Prop Money Flow</h1><nav class="views" aria-label="View"><a href="index.html">Cards</a><a href="board.html" aria-current="page">Board</a></nav><div id="feeds" role="status"></div></div>
 <div class="filters">
-<select id="kind" aria-label="Type"><option value="prop">Player props</option><option value="game">Game lines</option></select>
+<select id="kind" aria-label="Type"><option value="prop">Player props</option><option value="game">Game lines</option><option value="all">Props + game lines</option></select>
 <select id="league" aria-label="League"></select>
 <select id="sig" aria-label="Signal"><option value="any">Any signal</option><option value="star">⭐ Best plays</option><option value="both">🔥🐋 Hot + big</option><option value="agree">🤝 Exchanges agree</option><option value="multi">On 2+ exchanges</option><option value="">Everything</option></select>
 <select id="min" aria-label="Minimum dollars"><option value="0">Any amount</option><option value="500">$500 or more</option><option value="1000">$1,000 or more</option><option value="2500">$2,500 or more</option><option value="5000">$5,000 or more</option><option value="10000">$10,000 or more</option><option value="25000">$25,000 or more</option></select>
@@ -73,7 +73,7 @@ select.on{border-color:#4b9bff}#q{flex:1 1 150px}
 <p class="foot">Each row is one bet. All three prices are for the side shown in "Where the money is", and the percent is how much of that exchange's money is on it. Green is the lowest price, when it beats another exchange by 1¢ or more. Tap a row for details.</p>
 </main><script>
 const $=id=>document.getElementById(id),EX=['Kalshi','Novig','Polymarket'],IDS=['kind','league','sig','min','sort'];
-const LG={prop:['NBA','NHL','NFL'],game:['NBA','NHL','NFL','NCAAM','NCAAW']},LN={NCAAM:"NCAA Men's",NCAAW:"NCAA Women's"};
+const LG={prop:['NBA','NHL','NFL'],game:['NBA','NHL','NFL','NCAAM','NCAAW'],all:['NBA','NHL','NFL','NCAAM','NCAAW']},LN={NCAAM:"NCAA Men's",NCAAW:"NCAA Women's"};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),usd=n=>'$'+Math.round(n).toLocaleString('en-US'),short=n=>n<1000?'$'+Math.round(n):n<99950?'$'+(n/1000).toFixed(1)+'k':'$'+Math.round(n/1000)+'k';
 const C=p=>Math.round(p*100),cents=p=>C(p)+'¢',am=p=>p<=0||p>=1?'':p>=.5?'-'+Math.round(100*p/(1-p)):'+'+Math.round(100*(1-p)/p);
 const time=(t,day)=>new Date(t*1000).toLocaleString('en-US',{...(day?{weekday:'short'}:{}),hour:'numeric',minute:'2-digit'}),other=s=>s==='over'?'under':'over';
@@ -100,7 +100,7 @@ const sideName=(g,s)=>g.base.kind==='game'?g.base.sides[s==='over'?0:1]:s[0].toU
 const pick=g=>{const n=sideName(g,g.side),b=g.base;return b.kind==='game'?(b.stat==='Total'?`${n} ${b.line}`:n):`${n} ${b.line}`};
 function note(g){const s=g.star.star,now=price(g.star,s.side),d=C(now)-C(s.price);return{ok:d<=2,half:g.base.kind!=='game'&&s.price<.4,text:`${cents(s.price)} when picked, ${cents(now)} now`+(d>2?', skip unless your book is better':'')}}
 function feedAge(ex){                                       // the older of this exchange's two lists that matters here
- const t=(D.sources||{})[`${ex} ${$('kind').value==='game'?'game lines':'props'}`];return t||(D.sources?0:D.updated)}
+ const K=$('kind').value,t=Math.min(...(K==='all'?['props','game lines']:[K==='game'?'game lines':'props']).map(k=>(D.sources||{})[`${ex} ${k}`]||0));return t||(D.sources?0:D.updated)}
 const late=ex=>{const t=feedAge(ex);return t<D.updated-900||Date.now()/1000-t>2700};   // missed a run, or nothing new for 45 minutes
 function cell(g,ex){
  const ps=g.parts.filter(p=>p.ex===ex),p=ps[0];
@@ -127,11 +127,13 @@ function html(g){
  <span class="who"><span class="name">${esc(b.player)}</span><br><span class="dim">${esc(what)} · ${LN[b.league]||b.league}${b.start?` · ${time(b.start)}`:''}</span></span>
  <span class="sig"><span class="pick ${g.side}">${esc(pick(g))}</span> ${signal(g).replace('<span class="tag">','<span class="tag line">')}</span>
  ${EX.map(e=>cell(g,e)).join('')}<span class="sum"><b>${usd(g.total)}</b><span class="dim">${Math.round(100*g.share)}% this side</span></span></button>${o?more(g):''}</div>`}
-const by={sig:(a,b)=>b.rank-a.rank||b.total-a.total,money:(a,b)=>b.total-a.total,start:(a,b)=>a.start-b.start||b.total-a.total};
+// Game lines draw about 20 times the money of props (the same gap as the hot cutoffs), so this order evens that out
+const size=g=>g.total/(g.base.kind==='game'?20:1);
+const by={sig:(a,b)=>b.rank-a.rank||size(b)-size(a),money:(a,b)=>b.total-a.total,start:(a,b)=>a.start-b.start||b.total-a.total};
 function draw(resort){
  if(!D)return;const K=$('kind').value,L=$('league').value,S=$('sig').value,M=+$('min').value,Q=$('q').value.trim().toLowerCase();
  for(const id of ['league','min'])$(id).classList.toggle('on',$(id).selectedIndex>0);
- const all=G.filter(g=>g.base.kind===K&&(!g.start||g.start*1000>Date.now()));
+ const all=G.filter(g=>(K==='all'||g.base.kind===K)&&(!g.start||g.start*1000>Date.now()));
  const list=all.filter(g=>(!L||g.base.league===L)&&g.total>=M&&(!Q||g.parts.some(p=>p.r.player.toLowerCase().includes(Q)))&&(!S||(S==='any'?g.rank>0:S==='star'?g.star:S==='both'?g.both.length:S==='agree'?g.match==='agree':g.n>1)));
  const best=[...list].sort(by[$('sort').value]),keys=best.map(g=>g.key),at=new Map(list.map(g=>[g.key,g]));
  // On new data rows stay where they are and new bets go on top, so nothing moves while you're reading
