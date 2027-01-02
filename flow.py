@@ -35,6 +35,7 @@ FRESH_MINUTES = 60       # never alert on a big trade older than this
 MAX_ALERTS = 10          # per run, for props and game lines separately. The NFL gets its own
 MAX_HOURS_AHEAD = 12     # only games starting within this many hours
 RUN_SECONDS = 180        # stop loading trades this long after starting; the next run picks up the rest
+STAR_PROP_MAX = 0.60     # starred props must be cheaper than this (longer than -150)
 GAME_LINE_RANGE = (0.15, 0.85)   # skip spreads and totals priced outside this (far-off alternate lines)
 REQUESTS_PER_SECOND = 15 # per exchange. Kalshi's basic limit works out to about 20
 WORKERS = 8
@@ -872,13 +873,57 @@ def hot_and_big(log):
             for p, t in first.items() if len(t) == 2}
 
 
-def newly_both(log, new_keys, rows):
+def with_day(log):
+    """Alerts with a start time, each given its game date (Eastern)."""
+    return [{**r, "game_date": datetime.fromtimestamp(parse_ts(r["start"]), ET).date().isoformat()}
+            for r in log if r["start"]]
+
+
+def star_plays(log):
+    """The plays that fit the plan: {alert key: that alert}. The NFL is left out until it has a track record.
+
+    Props: hot + big, completed by a Kalshi alert, under STAR_PROP_MAX, first one per player each day.
+    Moneylines and spreads: hot + big on any exchange, first two per game, always on the first team picked.
+    Picks never change later in the day, because only earlier alerts can rule one out.
+    """
+    order = {id(r): i for i, r in enumerate(log)}
+    picks, players, games = {}, set(), []
+    for r in sorted(hot_and_big(log).values(), key=lambda r: (r["alert_time"], order[id(r)])):
+        if r["league"] == "NFL" or r["stat"] == "Total":
+            continue
+        if r["stat"] not in GAME_STATS:
+            who = r["game_date"], r["league"], norm_name(r["player"])
+            if r["exchange"] == "Kalshi" and float(r["price"]) < STAR_PROP_MAX and who not in players:
+                players.add(who)
+                picks[r["key"]] = r
+            continue
+        pair, team = teams(r), team_of(r)
+        game = next((g for g in games if g["day"] == (r["game_date"], r["league"])
+                     and any(all(same_team(x, y) for x, y in zip(pair, p)) for p in (g["pair"], g["pair"][::-1]))), None)
+        if not game:
+            game = {"day": (r["game_date"], r["league"]), "pair": pair, "team": team, "n": 0}
+            games.append(game)
+        if game["n"] < 2 and same_team(team, game["team"]):
+            game["n"] += 1
+            picks[r["key"]] = r
+    return picks
+
+
+def mark_stars(log, rows):
+    """Star the matching cards, with the time and price when each became a pick. They keep it until the game."""
+    live = {r["id"]: r for r in rows}
+    recent = [r for r in with_day(log) if parse_ts(r["start"]) > time.time() - 86400]
+    picks = star_plays(recent)
+    for key, r in picks.items():
+        market_id, side = key.split("|")[0], key.split("|")[-1]
+        if market_id in live:
+            live[market_id]["star"] = {"ts": int(parse_ts(r["alert_time"])), "price": float(r["price"]), "side": side}
+    return picks
+
+
+def newly_both(log, new_keys, rows, stars=()):
     """Bets that became hot + big in this run, described for Discord."""
-    recent = []
-    for r in log:
-        if r["start"] and parse_ts(r["start"]) > time.time() - 86400:
-            day = datetime.fromtimestamp(parse_ts(r["start"]), ET).date().isoformat()
-            recent.append({**r, "game_date": day})
+    recent = [r for r in with_day(log) if parse_ts(r["start"]) > time.time() - 86400]
     before = hot_and_big([r for r in recent if r["key"] not in new_keys])
     after, live, out = hot_and_big(recent), {r["id"]: r for r in rows}, []
     for play, alert in after.items():
@@ -893,6 +938,7 @@ def newly_both(log, new_keys, rows):
         hot_side = hot["key"].split("|")[-1]
         out.append({
             "kind": market["kind"], "sides": market["sides"], "side": side, "league": alert["league"],
+            "star": alert["key"] in stars,
             "player": alert["player"], "line": float(alert["line"]), "stat": alert["stat"],
             "exchange": " + ".join(sorted({r["exchange"] for r in same})), "start": market["start"],
             "price": market["now"] if side == "over" else 1 - market["now"], "match": market["match"],
@@ -911,7 +957,7 @@ def send_discord(alerts):
         share = f", {a['share']:.0%} of the money" if a["share"] else ""
         note = {"agree": "\n🤝 Exchanges agree", "split": "\n↔️ Another exchange leans the other way"}.get(a["match"], "")
         when = datetime.fromtimestamp(a["start"], CT).strftime("%a %-I:%M %p CT") if a["start"] else ""
-        lines.append(f"**🔥🐋 Hot + big bet** · {a['league']} · {a['exchange']} · {when}\n"
+        lines.append(f"**{'⭐ ' if a['star'] else ''}🔥🐋 Hot + big bet** · {a['league']} · {a['exchange']} · {when}\n"
                      f"**{bet_label(a)}**, now "
                      f"{a['price'] * 100:.0f}¢ ({american(a['price'])})\n"
                      f"🔥 ${a['hot']:,.0f}{share} · 🐋 ${float(a['big']['dollars']):,.0f} at "
@@ -1039,7 +1085,8 @@ def main():
         sent = {k: t for k, t in state.get("sent", {}).items() if t > cutoff}
         alerts = find_alerts(rows, sent)
         log = update_log(alerts, rows)       # everything is logged for grading
-        both = newly_both(log, {a["key"] for a in alerts}, rows)
+        stars = mark_stars(log, rows)        # the plan's picks, shown with a star on the website
+        both = newly_both(log, {a["key"] for a in alerts}, rows, stars)
         send_discord(both)                   # only hot + big bets go to Discord
         sent.update({a["key"]: time.time() for a in alerts})
         state["sent"] = sent
